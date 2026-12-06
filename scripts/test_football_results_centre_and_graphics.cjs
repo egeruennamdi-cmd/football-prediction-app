@@ -741,6 +741,252 @@ function createDomEnv(url = 'https://deeppredictbet.com/results') {
     }
   });
 
+  console.log('\n--- GROUP 5: Critical Results Population Pipeline, Status Normalization, Timezones, Pagination & Diagnostics ---');
+
+  await test('5.1 Provider status normalization accurately maps FT/AET/PEN equivalents and excludes NS/LIVE/HT/PST/CANC/ABD/SUSP', async () => {
+    assert.strictEqual(Engine.normalizeMatchStatusCode('STATUS_FULL_TIME'), 'FT');
+    assert.strictEqual(Engine.normalizeMatchStatusCode('FULL_TIME'), 'FT');
+    assert.strictEqual(Engine.normalizeMatchStatusCode('STATUS_FINAL_AET'), 'AET');
+    assert.strictEqual(Engine.normalizeMatchStatusCode('FT-AET'), 'AET');
+    assert.strictEqual(Engine.normalizeMatchStatusCode('STATUS_FINAL_PEN'), 'PEN');
+    assert.strictEqual(Engine.normalizeMatchStatusCode('STATUS_FINAL_PENALTIES'), 'PEN');
+    assert.strictEqual(Engine.normalizeMatchStatusCode('FT-PEN'), 'PEN');
+
+    // Non-completed MUST NEVER normalize to FT/AET/PEN
+    for (const nonDone of ['STATUS_SCHEDULED', 'NS', 'STATUS_FIRST_HALF', 'STATUS_HALFTIME', 'HT', 'STATUS_SECOND_HALF', 'LIVE', 'STATUS_POSTPONED', 'PST', 'STATUS_CANCELED', 'CANC', 'STATUS_ABANDONED', 'ABD', 'STATUS_SUSPENDED', 'SUSP']) {
+      const norm = Engine.normalizeMatchStatusCode(nonDone);
+      assert.ok(!['FT', 'AET', 'PEN'].includes(norm), `${nonDone} must NOT classify as completed (got ${norm})`);
+    }
+  });
+
+  await test('5.2 Backend /api/fixtures handles multi-page API-Sports pagination (paging.current < paging.total)', async () => {
+    const origCaches = global.caches;
+    const origFetch = global.fetch;
+    const sample = buildSampleApiFixtures();
+    let pageCalls = 0;
+    global.caches = { default: { match: async () => null, put: async () => {} } };
+    global.fetch = async (url) => {
+      pageCalls++;
+      const u = String(url);
+      if (u.includes('page=2')) {
+        return new Response(JSON.stringify({
+          errors: {},
+          paging: { current: 2, total: 2 },
+          response: sample.slice(2, 4)
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        errors: {},
+        paging: { current: 1, total: 2 },
+        response: sample.slice(0, 2)
+      }), { status: 200 });
+    };
+
+    try {
+      const res = await fixturesModule.onRequest({
+        request: new Request('https://deeppredictbet.com/api/fixtures?date=2026-12-05&timezone=UTC'),
+        env: {},
+        waitUntil: () => {}
+      });
+      const json = await res.json();
+      assert.strictEqual(pageCalls, 2, 'Must fetch both page 1 and page 2');
+      assert.strictEqual(json.count, 4, 'Must aggregate fixtures across all pages');
+      assert.strictEqual(json.diagnostics.paging.pagesFetched, 2);
+      assert.strictEqual(json.diagnostics.activeProvider, 'API-Sports v3');
+    } finally {
+      global.caches = origCaches;
+      global.fetch = origFetch;
+    }
+  });
+
+  await test('5.3 Backend /api/fixtures detects API-Sports errors.Ip, activates verified ESPN fallback, and filters exact date in timezone', async () => {
+    const origCaches = global.caches;
+    const origFetch = global.fetch;
+    global.caches = { default: { match: async () => null, put: async () => {} } };
+    global.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('v3.football.api-sports.io')) {
+        return new Response(JSON.stringify({
+          get: 'fixtures',
+          errors: { Ip: 'This IP is not allowed to call the API, check the list of allowed IPs in the dashboard.' },
+          results: 0,
+          paging: { current: 1, total: 1 },
+          response: []
+        }), { status: 200 });
+      }
+      if (u.includes('site.api.espn.com') && u.includes('/eng.1/')) {
+        return new Response(JSON.stringify({
+          leagues: [{ name: 'English Premier League', logos: [{ href: 'https://a.espncdn.com/i/leaguelogos/soccer/500/23.png' }] }],
+          events: [
+            {
+              id: '401879212',
+              date: '2026-12-06T14:00Z',
+              competitions: [{
+                date: '2026-12-06T14:00Z',
+                status: { clock: 5400, type: { name: 'STATUS_FULL_TIME', state: 'post', completed: true, shortDetail: 'FT' } },
+                competitors: [
+                  { id: '368', homeAway: 'home', score: '2', team: { id: '368', displayName: 'Everton', logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/368.png' } },
+                  { id: '370', homeAway: 'away', score: '2', team: { id: '370', displayName: 'Fulham', logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/370.png' } }
+                ]
+              }]
+            },
+            // Late-night UTC match (23:30Z on 06 Dec -> 00:30 on 07 Dec in Africa/Lagos!)
+            {
+              id: '401879999',
+              date: '2026-12-06T23:30Z',
+              competitions: [{
+                date: '2026-12-06T23:30Z',
+                status: { clock: 7200, type: { name: 'STATUS_FINAL_PEN', state: 'post', completed: true, shortDetail: 'FT-Pens' } },
+                competitors: [
+                  { id: '359', homeAway: 'home', score: '1', shootoutScore: '5', team: { id: '359', displayName: 'Arsenal', logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/359.png' } },
+                  { id: '363', homeAway: 'away', score: '1', shootoutScore: '4', team: { id: '363', displayName: 'Chelsea', logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/363.png' } }
+                ]
+              }]
+            }
+          ]
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ leagues: [], events: [] }), { status: 200 });
+    };
+
+    try {
+      // Query 2026-12-06 in UTC -> includes BOTH 14:00Z and 23:30Z matches
+      const resUtc = await fixturesModule.onRequest({
+        request: new Request('https://deeppredictbet.com/api/fixtures?date=2026-12-06&timezone=UTC'),
+        env: {},
+        waitUntil: () => {}
+      });
+      const jsonUtc = await resUtc.json();
+      assert.strictEqual(jsonUtc.success, true);
+      assert.strictEqual(jsonUtc.diagnostics.primaryStatus, 'ERROR');
+      assert.ok(jsonUtc.diagnostics.primaryError.includes('This IP is not allowed'), 'Must expose API-Sports IP diagnostic error');
+      assert.strictEqual(jsonUtc.diagnostics.fallbackActivated, true);
+      assert.strictEqual(jsonUtc.count, 2, 'UTC 2026-12-06 must include both 14:00Z and 23:30Z matches');
+
+      // Query 2026-12-06 in Africa/Lagos (UTC+1) -> 23:30Z is 00:30 on 07 Dec, so only 14:00Z belongs to 06 Dec!
+      const resWat = await fixturesModule.onRequest({
+        request: new Request('https://deeppredictbet.com/api/fixtures?date=2026-12-06&timezone=Africa/Lagos'),
+        env: {},
+        waitUntil: () => {}
+      });
+      const jsonWat = await resWat.json();
+      assert.strictEqual(jsonWat.count, 1, 'Africa/Lagos 2026-12-06 must exclude 23:30Z (which is 07 Dec WAT)');
+      assert.strictEqual(jsonWat.response[0].teams.home.name, 'Everton');
+
+      // Query 2026-12-07 in Africa/Lagos -> catches the 23:30Z PEN match cleanly!
+      const resWatNext = await fixturesModule.onRequest({
+        request: new Request('https://deeppredictbet.com/api/fixtures?date=2026-12-07&timezone=Africa/Lagos'),
+        env: {},
+        waitUntil: () => {}
+      });
+      const jsonWatNext = await resWatNext.json();
+      assert.strictEqual(jsonWatNext.count, 1);
+      assert.strictEqual(jsonWatNext.response[0].fixture.status.short, 'PEN');
+      assert.deepStrictEqual(jsonWatNext.response[0].score.penalty, { home: 5, away: 4 });
+    } finally {
+      global.caches = origCaches;
+      global.fetch = origFetch;
+    }
+  });
+
+  await test('5.4 All 6 Admin Diagnostic Empty States discriminate accurately + API failure recovers cleanly without stale empty cache', async () => {
+    Engine.resetObservedScoreHistoryForTesting();
+
+    // Case 1: No matches scheduled
+    const b1 = Engine.verifyResultsBatch([]);
+    b1.date = '2026-07-01';
+    b1.apiDiagnostics = { primaryStatus: 'OK', retrievedCount: 0 };
+    assert.strictEqual(Engine.classifyPipelineDiagnosticState(b1).code, 'NO_MATCHES_SCHEDULED');
+
+    // Case 2: Matches scheduled/in-play but not completed
+    const b2 = Engine.verifyResultsBatch([
+      { fixture: { id: 1, date: '2026-12-06T20:00Z', status: { short: 'NS' } }, league: { id: 39, name: 'Premier League' }, teams: { home: { name: 'A' }, away: { name: 'B' } }, goals: { home: null, away: null } },
+      { fixture: { id: 2, date: '2026-12-06T19:00Z', status: { short: '2H' } }, league: { id: 39, name: 'Premier League' }, teams: { home: { name: 'C' }, away: { name: 'D' } }, goals: { home: 1, away: 0 } }
+    ]);
+    b2.date = '2026-12-06';
+    assert.strictEqual(Engine.classifyPipelineDiagnosticState(b2).code, 'MATCHES_NOT_COMPLETED');
+
+    // Case 3: API returned no data
+    const b3 = Engine.verifyResultsBatch([]);
+    b3.date = '2026-12-06';
+    b3.apiDiagnostics = { primaryStatus: 'ERROR', secondaryLeaguesSucceeded: 0, primaryError: 'Upstream empty' };
+    assert.strictEqual(Engine.classifyPipelineDiagnosticState(b3).code, 'API_NO_DATA');
+
+    // Case 4: API request failed
+    const b4 = Engine.verifyResultsBatch([]);
+    b4.date = '2026-12-06';
+    b4.apiError = 'HTTP 503 Service Unavailable';
+    assert.strictEqual(Engine.classifyPipelineDiagnosticState(b4).code, 'API_REQUEST_FAILED');
+
+    // Case 6: Excluded invalid/missing data
+    const b6 = Engine.verifyResultsBatch([
+      { fixture: { id: 3, date: '2026-12-06T15:00Z', status: { short: 'FT' } }, league: { id: 39, name: 'Premier League' }, teams: { home: { name: 'Leeds' }, away: { name: 'Sunderland' } }, goals: { home: null, away: 1 } }
+    ]);
+    b6.date = '2026-12-06';
+    assert.strictEqual(Engine.classifyPipelineDiagnosticState(b6).code, 'EXCLUDED_INVALID_DATA');
+
+    // API failure then recovery via fetchResultsForDate (must NEVER cache the failure!)
+    const { window } = createDomEnv('https://deeppredictbet.com/admin');
+    const eng = window.FootballResultsCentreEngine;
+    eng.resetObservedScoreHistoryForTesting();
+    let calls = 0;
+    window.fetch = async () => {
+      calls++;
+      if (calls === 1) return { ok: false, status: 503, json: async () => ({}) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          fetchedAt: '2026-12-06T21:00:00Z',
+          diagnostics: { httpStatus: 200, primaryStatus: 'OK', activeProvider: 'API-Sports v3', paging: { pagesFetched: 1 } },
+          response: buildSampleApiFixtures().slice(0, 5)
+        })
+      };
+    };
+
+    const failBatch = await eng.fetchResultsForDate('2026-12-06');
+    assert.strictEqual(failBatch.diagnosticState.code, 'API_REQUEST_FAILED');
+    const recoveredBatch = await eng.fetchResultsForDate('2026-12-06');
+    assert.strictEqual(recoveredBatch.diagnosticState.code, 'POPULATED');
+    assert.strictEqual(recoveredBatch.verifiedCompleted.length, 5);
+    assert.strictEqual(recoveredBatch.statusBreakdown.ft, 3);
+    assert.strictEqual(recoveredBatch.statusBreakdown.aet, 1);
+    assert.strictEqual(recoveredBatch.statusBreakdown.pen, 1);
+  });
+
+  await test('5.5 Admin Verified Matches list renders logos, crests, FT/AET/PEN badges, dates, Verified indicators, Diagnostics panel & Select All Completed', async () => {
+    const { window } = createDomEnv('https://deeppredictbet.com/admin');
+    window.localStorage.setItem('userLoggedIn', 'true');
+    window.localStorage.setItem('user_role', 'ADMIN');
+    window.localStorage.setItem('currentUserEmail', 'admin@deeppredictbet.com');
+
+    const mount = window.document.createElement('div');
+    mount.id = 'founder-results-graphics-studio-container';
+    window.document.body.appendChild(mount);
+
+    const eng = window.FootballResultsCentreEngine;
+    eng.resetObservedScoreHistoryForTesting();
+    await eng.renderAdminResultsGraphicsStudio(mount, { initialFixtures: buildSampleApiFixtures() });
+
+    const html = mount.innerHTML;
+    assert.ok(html.includes('Select All Completed (5)'), 'Select All Completed must show exact eligible count (5)');
+    assert.ok(html.includes('✓ Verified'), 'Match rows must display verification indicator');
+    assert.ok(html.includes('05 DEC 2026'), 'Match rows must display match date');
+    assert.ok(html.includes('FT') && html.includes('AET') && html.includes('PEN'), 'Must display FT, AET, and PEN status badges');
+    assert.ok(html.includes('rc-admin-diagnostics-panel'), 'Must render Admin Pipeline Diagnostics panel');
+    assert.ok(html.includes('FT / AET / PEN:') && html.includes('3 / 1 / 1'), 'Diagnostics panel must break down FT / AET / PEN counts');
+    assert.ok(html.includes('Exclusion Reasons:'), 'Diagnostics panel must list exclusion reasons');
+    assert.ok(mount.querySelectorAll('.rc-admin-match-row img').length >= 10, 'Every match row must render home and away club crest images');
+    assert.ok(!mount.textContent.includes('data:image/'), 'Zero base64 data URI leaks in Admin Studio');
+
+    // Deselect 1 match -> verify count drops to 4 -> click Select All Completed -> restores to 5!
+    eng.adminToggleMatch('901001', false);
+    assert.ok(mount.innerHTML.includes('4 Selected / 5 Eligible'), 'Deselecting 1 match must update count to 4 Selected');
+    eng.adminSelectAllCompleted();
+    assert.ok(mount.innerHTML.includes('5 Selected / 5 Eligible'), 'Select All Completed must restore all 5 eligible matches');
+  });
+
   console.log('\n======================================================================');
   console.log(`🏁 FOOTBALL RESULTS CENTRE & GRAPHICS SUMMARY: ${passed} Passed, ${failed} Failed`);
   console.log('======================================================================\n');

@@ -1,11 +1,411 @@
 /**
  * Cloudflare Pages Function: /api/fixtures
- * Edge Proxy with Cloudflare native Cache API (5-minute TTL)
- * Hardened with Zero-Downtime Environment Variables
+ *
+ * Resilient Multi-Competition Football Fixtures & Results Edge Proxy
+ * - Primary Provider: API-Sports v3 (with full json.errors inspection + pagination support)
+ * - Verified Secondary Fallback: ESPN Official Multi-Competition Soccer Scoreboard API
+ *   (automatically engaged ONLY when API-Sports v3 returns a network/HTTP failure or provider error
+ *    such as IP allowlist rejection from Cloudflare dynamic edge IPs — never fabricates fixtures)
+ * - Exact IANA timezone-aware date filtering (YYYY-MM-DD)
+ * - Rich non-secret pipeline diagnostics for Admin Results Graphics Studio
+ * - Never caches empty error responses
  */
 
 const FALLBACK_API_KEY = '2a68951288bede4261ef3365fa11f2c8';
 const API_HOST = 'https://v3.football.api-sports.io';
+const ESPN_BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
+const MAX_API_SPORTS_PAGES = 5;
+
+// Authoritative mapping between API-Sports League IDs and ESPN Official Competition Slugs
+const VERIFIED_SECONDARY_LEAGUES = [
+  { slug: 'eng.1',             id: 39,  name: 'Premier League',            country: 'England' },
+  { slug: 'esp.1',             id: 140, name: 'LaLiga',                    country: 'Spain' },
+  { slug: 'ita.1',             id: 135, name: 'Serie A',                   country: 'Italy' },
+  { slug: 'ger.1',             id: 78,  name: 'Bundesliga',                country: 'Germany' },
+  { slug: 'fra.1',             id: 61,  name: 'Ligue 1',                   country: 'France' },
+  { slug: 'uefa.champions',    id: 2,   name: 'UEFA Champions League',     country: 'Europe' },
+  { slug: 'uefa.europa',       id: 3,   name: 'UEFA Europa League',        country: 'Europe' },
+  { slug: 'uefa.europa.conf',  id: 848, name: 'UEFA Conference League',    country: 'Europe' },
+  { slug: 'eng.2',             id: 40,  name: 'English Championship',      country: 'England' },
+  { slug: 'ksa.1',             id: 307, name: 'Saudi Pro League',          country: 'Saudi Arabia' },
+  { slug: 'por.1',             id: 94,  name: 'Portuguese Primeira Liga',  country: 'Portugal' },
+  { slug: 'ned.1',             id: 88,  name: 'Eredivisie',                country: 'Netherlands' },
+  { slug: 'tur.1',             id: 203, name: 'Turkish Süper Lig',         country: 'Turkey' },
+  { slug: 'caf.champions',     id: 12,  name: 'CAF Champions League',      country: 'Africa' },
+  { slug: 'caf.confed',        id: 20,  name: 'CAF Confederation Cup',     country: 'Africa' },
+  { slug: 'caf.nations',       id: 6,   name: 'CAF Africa Cup of Nations', country: 'Africa' },
+  { slug: 'sco.1',             id: 179, name: 'Scottish Premiership',      country: 'Scotland' },
+  { slug: 'bel.1',             id: 144, name: 'Jupiler Pro League',        country: 'Belgium' }
+];
+
+/**
+ * Extracts readable error string from API-Sports v3 `errors` object or array.
+ */
+export function extractApiSportsErrors(errorsField) {
+  if (!errorsField) return null;
+  if (Array.isArray(errorsField)) {
+    const msgs = errorsField.map(e => String(e || '').trim()).filter(Boolean);
+    return msgs.length > 0 ? msgs.join('; ') : null;
+  }
+  if (typeof errorsField === 'object') {
+    const entries = Object.entries(errorsField)
+      .map(([k, v]) => `${k}: ${String(v || '').trim()}`)
+      .filter(s => !s.endsWith(': '));
+    return entries.length > 0 ? entries.join(' | ') : null;
+  }
+  const s = String(errorsField).trim();
+  return s || null;
+}
+
+/**
+ * Formats an ISO timestamp into YYYY-MM-DD in the specified IANA timezone (defaults to UTC).
+ */
+export function formatDateInTimezone(isoTimestamp, timezone = 'UTC') {
+  if (!isoTimestamp) return '';
+  const d = new Date(isoTimestamp);
+  if (isNaN(d.getTime())) return '';
+  const tz = (timezone && timezone !== 'local') ? timezone : 'UTC';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(d);
+    const y = parts.find(p => p.type === 'year')?.value;
+    const m = parts.find(p => p.type === 'month')?.value;
+    const day = parts.find(p => p.type === 'day')?.value;
+    if (y && m && day) return `${y}-${m}-${day}`;
+  } catch (e) {}
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Shifts a YYYY-MM-DD date string by deltaDays (in pure UTC calendar arithmetic, no DST drift).
+ */
+function shiftIsoDate(isoDate, deltaDays) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Maps ESPN official status objects cleanly into canonical API-Sports status codes.
+ */
+export function normalizeEspnStatus(statusObj = {}) {
+  const type = statusObj.type || {};
+  const rawName = String(type.name || '').toUpperCase().trim();
+  const shortDetail = String(type.shortDetail || '').toUpperCase().trim();
+  const detail = String(type.detail || '').toUpperCase().trim();
+  const state = String(type.state || '').toLowerCase().trim();
+  const clockVal = Number(statusObj.clock || 0);
+  const elapsed = clockVal > 0 ? Math.floor(clockVal / 60) : null;
+
+  // 1. Confirmed completed statuses (FT / AET / PEN only)
+  if (rawName === 'STATUS_FINAL_PEN' || rawName === 'STATUS_FINAL_PENALTIES' || shortDetail.includes('PEN') && type.completed) {
+    return { short: 'PEN', long: 'Match Finished (Penalties)', elapsed: 120, providerRawStatus: rawName || shortDetail };
+  }
+  if (rawName === 'STATUS_FINAL_AET' || shortDetail === 'AET' || shortDetail === 'FT-AET' || detail.includes('EXTRA TIME') && type.completed) {
+    return { short: 'AET', long: 'Match Finished (After Extra Time)', elapsed: 120, providerRawStatus: rawName || shortDetail };
+  }
+  if (rawName === 'STATUS_FULL_TIME' || rawName === 'STATUS_FINAL' || (type.completed && (shortDetail === 'FT' || state === 'post'))) {
+    // Guard against postponed/canceled/abandoned events that ESPN marks completed:false or post
+    if (!/POSTP|CANCEL|ABAND|SUSP|FORFEIT|AWARD/i.test(`${rawName} ${shortDetail} ${detail}`)) {
+      return { short: 'FT', long: 'Match Finished', elapsed: 90, providerRawStatus: rawName || shortDetail || 'FT' };
+    }
+  }
+
+  // 2. Unusual non-completed statuses (NEVER classified as completed)
+  if (rawName === 'STATUS_POSTPONED' || /POSTP/i.test(shortDetail)) {
+    return { short: 'PST', long: 'Match Postponed', elapsed: null, providerRawStatus: rawName || 'PST' };
+  }
+  if (rawName === 'STATUS_CANCELED' || rawName === 'STATUS_CANCELLED' || /CANCEL/i.test(shortDetail)) {
+    return { short: 'CANC', long: 'Match Cancelled', elapsed: null, providerRawStatus: rawName || 'CANC' };
+  }
+  if (rawName === 'STATUS_ABANDONED' || /ABAND/i.test(shortDetail)) {
+    return { short: 'ABD', long: 'Match Abandoned', elapsed, providerRawStatus: rawName || 'ABD' };
+  }
+  if (rawName === 'STATUS_SUSPENDED' || /SUSP/i.test(shortDetail)) {
+    return { short: 'SUSP', long: 'Match Suspended', elapsed, providerRawStatus: rawName || 'SUSP' };
+  }
+  if (rawName === 'STATUS_DELAYED' || rawName === 'STATUS_RAIN_DELAY') {
+    return { short: 'INT', long: 'Match Interrupted', elapsed, providerRawStatus: rawName || 'INT' };
+  }
+
+  // 3. In-Play statuses (NEVER classified as completed)
+  if (rawName === 'STATUS_HALFTIME' || shortDetail === 'HT') {
+    return { short: 'HT', long: 'Halftime', elapsed: 45, providerRawStatus: rawName || 'HT' };
+  }
+  if (rawName === 'STATUS_FIRST_HALF') {
+    return { short: '1H', long: 'First Half', elapsed: elapsed || 1, providerRawStatus: rawName };
+  }
+  if (rawName === 'STATUS_SECOND_HALF') {
+    return { short: '2H', long: 'Second Half', elapsed: elapsed || 46, providerRawStatus: rawName };
+  }
+  if (rawName === 'STATUS_OVERTIME' || rawName === 'STATUS_EXTRA_TIME') {
+    return { short: 'ET', long: 'Extra Time', elapsed: elapsed || 91, providerRawStatus: rawName };
+  }
+  if (rawName === 'STATUS_SHOOTOUT') {
+    return { short: 'P', long: 'Penalty In Progress', elapsed: 120, providerRawStatus: rawName };
+  }
+  if (state === 'in' || rawName === 'STATUS_IN_PROGRESS') {
+    return { short: 'LIVE', long: 'In Play', elapsed, providerRawStatus: rawName || 'LIVE' };
+  }
+
+  // 4. Scheduled / Not Started
+  if (rawName === 'STATUS_TBD') {
+    return { short: 'TBD', long: 'Time To Be Defined', elapsed: null, providerRawStatus: rawName };
+  }
+  return { short: 'NS', long: 'Not Started', elapsed: null, providerRawStatus: rawName || 'NS' };
+}
+
+/**
+ * Computes verified half-time score from official ESPN scoring details when available.
+ */
+function extractEspnHalfTimeScore(comp, homeTeamId, awayTeamId, statusShort) {
+  if (!['FT', 'AET', 'PEN', 'HT', '2H', 'ET', 'P'].includes(statusShort)) return { home: null, away: null };
+  const details = Array.isArray(comp?.details) ? comp.details : [];
+  if (details.length === 0) return { home: null, away: null };
+
+  let h = 0;
+  let a = 0;
+  let sawAnyScoringPlay = false;
+  for (const d of details) {
+    if (!d || !d.scoringPlay || d.shootout) continue;
+    sawAnyScoringPlay = true;
+    const clockSec = Number(d.clock?.value ?? 99999);
+    const disp = String(d.clock?.displayValue || '').trim();
+    const isFirstHalf = clockSec <= 2700 || /^([0-3]?[0-9]|4[0-5])(\+\d+)?'$/.test(disp);
+    if (!isFirstHalf) continue;
+    const tid = String(d.team?.id || '');
+    if (tid === String(homeTeamId)) h += Number(d.scoreValue || 1);
+    else if (tid === String(awayTeamId)) a += Number(d.scoreValue || 1);
+  }
+  // Only return computed HT score if we observed details or match finished 0-0
+  const finalHome = Number(comp?.competitors?.find(c => c.homeAway === 'home')?.score);
+  const finalAway = Number(comp?.competitors?.find(c => c.homeAway === 'away')?.score);
+  if (!sawAnyScoringPlay && finalHome === 0 && finalAway === 0) {
+    return { home: 0, away: 0 };
+  }
+  return sawAnyScoringPlay ? { home: h, away: a } : { home: null, away: null };
+}
+
+/**
+ * Converts an ESPN Soccer Event into the exact canonical API-Sports v3 fixture shape.
+ */
+export function convertEspnEventToCanonicalFixture(event, leagueConfig, leaguePayloadMeta = {}) {
+  const comp = Array.isArray(event?.competitions) ? event.competitions[0] : null;
+  if (!comp || !Array.isArray(comp.competitors)) return null;
+
+  const homeComp = comp.competitors.find(c => c.homeAway === 'home');
+  const awayComp = comp.competitors.find(c => c.homeAway === 'away');
+  if (!homeComp || !awayComp) return null;
+
+  const statusNorm = normalizeEspnStatus(comp.status || event.status || {});
+  const isScheduledOrCancelled = ['NS', 'TBD', 'PST', 'CANC'].includes(statusNorm.short);
+
+  const parseScore = (val) => {
+    if (isScheduledOrCancelled) return null;
+    if (val === undefined || val === null || val === '') return null;
+    const n = Number(val);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  };
+
+  const homeScore = parseScore(homeComp.score);
+  const awayScore = parseScore(awayComp.score);
+  const penHome = homeComp.shootoutScore !== undefined && homeComp.shootoutScore !== null ? Number(homeComp.shootoutScore) : null;
+  const penAway = awayComp.shootoutScore !== undefined && awayComp.shootoutScore !== null ? Number(awayComp.shootoutScore) : null;
+  const htScore = extractEspnHalfTimeScore(comp, homeComp.team?.id, awayComp.team?.id, statusNorm.short);
+
+  const isoDate = comp.date || event.date || null;
+  const tsSec = isoDate ? Math.floor(Date.parse(isoDate) / 1000) : null;
+  const leagueLogo = leaguePayloadMeta?.logos?.[0]?.href || `https://media.api-sports.io/football/leagues/${leagueConfig.id}.png`;
+
+  return {
+    fixture: {
+      id: Number(event.id) || String(event.id),
+      date: isoDate,
+      timestamp: Number.isFinite(tsSec) ? tsSec : null,
+      status: {
+        short: statusNorm.short,
+        long: statusNorm.long,
+        elapsed: statusNorm.elapsed,
+        providerRawStatus: statusNorm.providerRawStatus
+      }
+    },
+    league: {
+      id: leagueConfig.id,
+      name: leagueConfig.name,
+      country: leagueConfig.country,
+      logo: leagueLogo
+    },
+    teams: {
+      home: {
+        id: Number(homeComp.team?.id) || homeComp.team?.id || null,
+        name: homeComp.team?.displayName || homeComp.team?.shortDisplayName || homeComp.team?.name || '',
+        logo: homeComp.team?.logo || ''
+      },
+      away: {
+        id: Number(awayComp.team?.id) || awayComp.team?.id || null,
+        name: awayComp.team?.displayName || awayComp.team?.shortDisplayName || awayComp.team?.name || '',
+        logo: awayComp.team?.logo || ''
+      }
+    },
+    goals: {
+      home: homeScore,
+      away: awayScore
+    },
+    score: {
+      halftime: htScore,
+      fulltime: { home: homeScore, away: awayScore },
+      extratime: statusNorm.short === 'AET' || statusNorm.short === 'PEN' ? { home: homeScore, away: awayScore } : { home: null, away: null },
+      penalty: (Number.isInteger(penHome) && Number.isInteger(penAway)) ? { home: penHome, away: penAway } : { home: null, away: null }
+    },
+    _provider: 'ESPN_OFFICIAL_SCOREBOARD'
+  };
+}
+
+/**
+ * Queries API-Sports v3 with full error detection AND multi-page pagination support.
+ */
+async function fetchApiSportsPaginated(baseUrl, headers) {
+  let allFixtures = [];
+  let pagesFetched = 0;
+  let totalPages = 1;
+  let httpStatus = 200;
+  let errorMessage = null;
+
+  for (let page = 1; page <= MAX_API_SPORTS_PAGES; page++) {
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const pagedUrl = page === 1 ? baseUrl : `${baseUrl}${sep}page=${page}`;
+    const res = await fetch(pagedUrl, { headers });
+    httpStatus = res.status;
+
+    if (!res.ok) {
+      errorMessage = `API-Sports HTTP ${res.status} ${res.statusText || ''}`.trim();
+      break;
+    }
+
+    const json = await res.json();
+    const apiErr = extractApiSportsErrors(json.errors);
+    if (apiErr) {
+      errorMessage = apiErr;
+      break;
+    }
+
+    pagesFetched++;
+    if (Array.isArray(json.response)) {
+      allFixtures = allFixtures.concat(json.response);
+    }
+
+    const curPage = Number(json.paging?.current || page);
+    totalPages = Number(json.paging?.total || 1);
+    if (!Number.isFinite(totalPages) || curPage >= totalPages) {
+      break;
+    }
+  }
+
+  return {
+    ok: !errorMessage && httpStatus >= 200 && httpStatus < 300,
+    httpStatus,
+    errorMessage,
+    paging: { current: pagesFetched, total: totalPages, pagesFetched },
+    response: allFixtures
+  };
+}
+
+/**
+ * Fetches verified official results from ESPN Scoreboard API across configured competitions
+ * for an exact YYYY-MM-DD date in the requested timezone (queries ±1 day window to eliminate
+ * ESPN ET-vs-UTC boundary loss, then filters strictly to requestedDate in requestedTimezone).
+ */
+async function fetchEspnFixturesForDate(dateParam, timezoneParam, leagueFilterId = '') {
+  const prevCompact = shiftIsoDate(dateParam, -1).replace(/-/g, '');
+  const nextCompact = shiftIsoDate(dateParam, 1).replace(/-/g, '');
+  const dateRange = `${prevCompact}-${nextCompact}`;
+  const targetTz = (timezoneParam && timezoneParam !== 'local') ? timezoneParam : 'UTC';
+
+  const targetLeagues = leagueFilterId
+    ? VERIFIED_SECONDARY_LEAGUES.filter(l => String(l.id) === String(leagueFilterId))
+    : VERIFIED_SECONDARY_LEAGUES;
+
+  const leaguesToQuery = targetLeagues.length > 0 ? targetLeagues : VERIFIED_SECONDARY_LEAGUES;
+
+  const settled = await Promise.allSettled(leaguesToQuery.map(async (lg) => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 6500) : null;
+    try {
+      const res = await fetch(`${ESPN_BASE}/${lg.slug}/scoreboard?dates=${dateRange}`, {
+        headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' },
+        signal: controller ? controller.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      if (!res.ok) return [];
+      const json = await res.json();
+      const leagueMeta = Array.isArray(json.leagues) ? json.leagues[0] : {};
+      const events = Array.isArray(json.events) ? json.events : [];
+
+      const converted = [];
+      for (const ev of events) {
+        const fx = convertEspnEventToCanonicalFixture(ev, lg, leagueMeta);
+        if (!fx) continue;
+        // Strict timezone-accurate date matching: NEVER shift dates or pull other days
+        const fxLocalDate = formatDateInTimezone(fx.fixture.date, targetTz);
+        if (fxLocalDate === dateParam) {
+          converted.push(fx);
+        }
+      }
+      return converted;
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      return [];
+    }
+  }));
+
+  const dedup = new Map();
+  let leaguesSucceeded = 0;
+  for (const r of settled) {
+    if (r.status === 'fulfilled') {
+      leaguesSucceeded++;
+      for (const fx of r.value) {
+        const key = String(fx.fixture.id);
+        if (!dedup.has(key)) dedup.set(key, fx);
+      }
+    }
+  }
+
+  return {
+    fixtures: Array.from(dedup.values()),
+    leaguesQueried: leaguesToQuery.length,
+    leaguesSucceeded
+  };
+}
+
+/**
+ * Fetches recent & upcoming league fixtures from ESPN when API-Sports rejects edge IPs.
+ */
+async function fetchEspnFixturesForLeague(leagueId) {
+  const lg = VERIFIED_SECONDARY_LEAGUES.find(l => String(l.id) === String(leagueId));
+  if (!lg) return [];
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const startCompact = shiftIsoDate(todayIso, -10).replace(/-/g, '');
+  const endCompact = shiftIsoDate(todayIso, 14).replace(/-/g, '');
+  try {
+    const res = await fetch(`${ESPN_BASE}/${lg.slug}/scoreboard?dates=${startCompact}-${endCompact}`, {
+      headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' }
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const leagueMeta = Array.isArray(json.leagues) ? json.leagues[0] : {};
+    const events = Array.isArray(json.events) ? json.events : [];
+    return events.map(ev => convertEspnEventToCanonicalFixture(ev, lg, leagueMeta)).filter(Boolean);
+  } catch (e) {
+    return [];
+  }
+}
 
 export async function onRequest(context) {
   const cache = caches.default;
@@ -13,16 +413,20 @@ export async function onRequest(context) {
   const live = url.searchParams.get('live');
   const fixtureId = url.searchParams.get('id') || url.searchParams.get('fixture');
   const dateParam = (url.searchParams.get('date') || '').trim();
-  const timezoneParam = (url.searchParams.get('timezone') || '').trim();
+  const timezoneParam = (url.searchParams.get('timezone') || 'UTC').trim();
+  const safeTimezone = /^[A-Za-z0-9_\/+\-]+$/.test(timezoneParam) ? timezoneParam : 'UTC';
   const isValidDateParam = /^\d{4}-\d{2}-\d{2}$/.test(dateParam);
+  const noCache = url.searchParams.get('refresh') === '1' || url.searchParams.get('nocache') === '1';
   const country = (url.searchParams.get('country') || '').toLowerCase().trim();
   const league = url.searchParams.get('league') || (live || fixtureId || isValidDateParam ? '' : (!country || country === 'england' ? '39' : ''));
   const next = url.searchParams.get('next') || '15';
 
   const cacheKey = new Request(url.toString());
-  const cachedResponse = await cache.match(cacheKey);
-  if (cachedResponse) {
-    return cachedResponse;
+  if (!noCache) {
+    const cachedResponse = await cache.match(cacheKey);
+    if (cachedResponse) {
+      return cachedResponse;
+    }
   }
 
   const activeApiKey = (context.env && (context.env.FOOTBALL_API_KEY || context.env.API_FOOTBALL_KEY)) || FALLBACK_API_KEY;
@@ -33,103 +437,169 @@ export async function onRequest(context) {
     'Accept': 'application/json'
   };
 
+  const diagnostics = {
+    requestedDate: isValidDateParam ? dateParam : null,
+    requestedTimezone: safeTimezone,
+    httpStatus: 200,
+    primaryProvider: 'API-Sports v3',
+    primaryStatus: 'OK',
+    primaryError: null,
+    activeProvider: 'API-Sports v3',
+    fallbackActivated: false,
+    paging: { current: 1, total: 1, pagesFetched: 1 },
+    retrievedCount: 0,
+    fetchedAt: new Date().toISOString()
+  };
+
   try {
     let fixtures = [];
 
     if (fixtureId) {
-      // Fetch specific fixture details, including score, status, and timeline events
-      const resFixture = await fetch(`${API_HOST}/fixtures?id=${fixtureId}`, { headers });
-      if (resFixture.ok) {
-        const jsonFixture = await resFixture.json();
-        if (Array.isArray(jsonFixture.response)) {
-          fixtures = jsonFixture.response;
-        }
+      const primary = await fetchApiSportsPaginated(`${API_HOST}/fixtures?id=${encodeURIComponent(fixtureId)}`, headers);
+      diagnostics.httpStatus = primary.httpStatus;
+      diagnostics.paging = primary.paging;
+      if (primary.ok) {
+        fixtures = primary.response;
+      } else {
+        diagnostics.primaryStatus = 'ERROR';
+        diagnostics.primaryError = primary.errorMessage;
       }
     } else if (live === 'all' || live === 'true') {
-      // Fetch all currently in-play live matches across global leagues
-      const resLive = await fetch(`${API_HOST}/fixtures?live=all`, { headers });
-      if (resLive.ok) {
-        const jsonLive = await resLive.json();
-        if (Array.isArray(jsonLive.response)) {
-          fixtures = jsonLive.response;
-        }
+      const primary = await fetchApiSportsPaginated(`${API_HOST}/fixtures?live=all`, headers);
+      diagnostics.httpStatus = primary.httpStatus;
+      diagnostics.paging = primary.paging;
+      if (primary.ok) {
+        fixtures = primary.response;
+      } else {
+        diagnostics.primaryStatus = 'ERROR';
+        diagnostics.primaryError = primary.errorMessage;
+        // Fallback to verified live fixtures across major competitions
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const fb = await fetchEspnFixturesForDate(todayIso, 'UTC', league);
+        const liveOnly = fb.fixtures.filter(f => ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(f.fixture?.status?.short));
+        fixtures = liveOnly;
+        diagnostics.fallbackActivated = true;
+        diagnostics.activeProvider = 'ESPN Official Soccer Scoreboard (Verified Fallback)';
       }
     } else if (isValidDateParam) {
-      // Fetch verified multi-competition fixtures/results for a specific date (YYYY-MM-DD)
       let apiUrl = `${API_HOST}/fixtures?date=${encodeURIComponent(dateParam)}`;
       if (league) {
         apiUrl += `&league=${encodeURIComponent(league)}`;
       }
-      if (timezoneParam && /^[A-Za-z0-9_\/+\-]+$/.test(timezoneParam)) {
-        apiUrl += `&timezone=${encodeURIComponent(timezoneParam)}`;
+      if (safeTimezone && safeTimezone !== 'local') {
+        apiUrl += `&timezone=${encodeURIComponent(safeTimezone)}`;
       }
-      const resDate = await fetch(apiUrl, { headers });
-      if (resDate.ok) {
-        const jsonDate = await resDate.json();
-        if (Array.isArray(jsonDate.response)) {
-          fixtures = jsonDate.response;
-        }
+
+      const primary = await fetchApiSportsPaginated(apiUrl, headers);
+      diagnostics.httpStatus = primary.httpStatus;
+      diagnostics.paging = primary.paging;
+
+      if (primary.ok) {
+        fixtures = primary.response;
+      } else {
+        diagnostics.primaryStatus = 'ERROR';
+        diagnostics.primaryError = primary.errorMessage;
+        // Engage verified multi-competition secondary feed ONLY when primary API reports an error
+        const fb = await fetchEspnFixturesForDate(dateParam, safeTimezone, league);
+        fixtures = fb.fixtures;
+        diagnostics.fallbackActivated = true;
+        diagnostics.activeProvider = 'ESPN Official Soccer Scoreboard (Verified Fallback)';
+        diagnostics.secondaryLeaguesQueried = fb.leaguesQueried;
+        diagnostics.secondaryLeaguesSucceeded = fb.leaguesSucceeded;
       }
     } else if (league) {
-      // Fetch upcoming and recent fixtures for the specified league
       const [resNext, resLast] = await Promise.allSettled([
-        fetch(`${API_HOST}/fixtures?league=${league}&next=${next}`, { headers }),
-        fetch(`${API_HOST}/fixtures?league=${league}&last=15`, { headers })
+        fetchApiSportsPaginated(`${API_HOST}/fixtures?league=${encodeURIComponent(league)}&next=${encodeURIComponent(next)}`, headers),
+        fetchApiSportsPaginated(`${API_HOST}/fixtures?league=${encodeURIComponent(league)}&last=15`, headers)
       ]);
 
       let upcomingFixtures = [];
       let pastFixtures = [];
+      let anyPrimaryOk = false;
+      const errMsgs = [];
 
-      if (resNext.status === 'fulfilled' && resNext.value.ok) {
-        const jsonNext = await resNext.value.json();
-        if (Array.isArray(jsonNext.response)) upcomingFixtures = jsonNext.response;
+      if (resNext.status === 'fulfilled') {
+        if (resNext.value.ok) {
+          anyPrimaryOk = true;
+          upcomingFixtures = resNext.value.response;
+        } else if (resNext.value.errorMessage) {
+          errMsgs.push(resNext.value.errorMessage);
+        }
+      }
+      if (resLast.status === 'fulfilled') {
+        if (resLast.value.ok) {
+          anyPrimaryOk = true;
+          pastFixtures = resLast.value.response;
+        } else if (resLast.value.errorMessage) {
+          errMsgs.push(resLast.value.errorMessage);
+        }
       }
 
-      if (resLast.status === 'fulfilled' && resLast.value.ok) {
-        const jsonLast = await resLast.value.json();
-        if (Array.isArray(jsonLast.response)) pastFixtures = jsonLast.response;
+      if (anyPrimaryOk) {
+        fixtures = [...upcomingFixtures, ...pastFixtures];
+      } else {
+        diagnostics.primaryStatus = 'ERROR';
+        diagnostics.primaryError = errMsgs[0] || 'Primary API-Sports v3 request failed';
+        fixtures = await fetchEspnFixturesForLeague(league);
+        diagnostics.fallbackActivated = true;
+        diagnostics.activeProvider = 'ESPN Official Soccer Scoreboard (Verified Fallback)';
       }
-
-      fixtures = [...upcomingFixtures, ...pastFixtures];
     }
 
+    diagnostics.retrievedCount = fixtures.length;
+    diagnostics.fetchedAt = new Date().toISOString();
+
+    const apiSucceeded = diagnostics.primaryStatus === 'OK' || (diagnostics.fallbackActivated && (diagnostics.secondaryLeaguesSucceeded === undefined || diagnostics.secondaryLeaguesSucceeded > 0));
+
     const payload = {
-      success: true,
+      success: apiSucceeded,
       league: league || 'all',
       date: isValidDateParam ? dateParam : undefined,
+      timezone: safeTimezone,
       live: !!live,
-      fetchedAt: new Date().toISOString(),
+      fetchedAt: diagnostics.fetchedAt,
       count: fixtures.length,
+      error: !apiSucceeded ? (diagnostics.primaryError || 'Unable to retrieve fixtures from data provider.') : undefined,
+      diagnostics,
       response: fixtures
     };
 
     const todayIso = new Date().toISOString().slice(0, 10);
-    const isLiveFixture = (live === 'all' || live === 'true') || (fixtures[0] && ['1H','HT','2H','ET','BT','P','LIVE'].includes(fixtures[0].fixture?.status?.short));
+    const isLiveFixture = (live === 'all' || live === 'true') || fixtures.some(f => ['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE'].includes(f.fixture?.status?.short));
     const isHistoricalDate = isValidDateParam && dateParam < todayIso;
     const ttl = isLiveFixture ? 30 : (isValidDateParam && !isHistoricalDate ? 60 : (isHistoricalDate ? 600 : 300));
+
     const response = new Response(JSON.stringify(payload), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
-        'Cache-Control': `public, max-age=${ttl}, s-maxage=${ttl}`,
+        'Cache-Control': apiSucceeded && fixtures.length > 0
+          ? `public, max-age=${ttl}, s-maxage=${ttl}`
+          : 'no-cache, no-store, must-revalidate',
         'Access-Control-Allow-Origin': '*'
       }
     });
 
-    if (fixtures.length > 0) {
+    // Never cache empty or errored responses (prevents empty-state lockouts)
+    if (apiSucceeded && fixtures.length > 0 && !noCache) {
       context.waitUntil(cache.put(cacheKey, response.clone()));
     }
 
     return response;
   } catch (err) {
+    diagnostics.primaryStatus = 'ERROR';
+    diagnostics.primaryError = err.message;
+    diagnostics.httpStatus = 502;
     return new Response(JSON.stringify({
       success: false,
       error: err.message,
+      diagnostics,
       response: []
     }), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Access-Control-Allow-Origin': '*'
       }
     });

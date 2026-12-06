@@ -150,6 +150,7 @@
 
   const adminState = {
     selectedDate: null,
+    timezone: 'UTC',
     selectedCompetitions: new Set(),
     excludedMatchIds: new Set(),
     competitionOrder: [],
@@ -167,6 +168,7 @@
     loadingPublisher: false,
     publishing: false,
     lastVerification: null,
+    lastSuccessfulFetchAt: null,
     lastSvg: '',
     lastGraphicHash: '',
     publisherState: null,
@@ -186,19 +188,56 @@
     return new Date();
   }
 
-  function toIsoDateString(dateObj) {
-    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
-    if (isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  function resolveEffectiveTimezone(tz) {
+    if (tz && tz !== 'local' && /^[A-Za-z0-9_\/+\-]+$/.test(String(tz))) {
+      return String(tz);
+    }
+    try {
+      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (detected && /^[A-Za-z0-9_\/+\-]+$/.test(detected)) return detected;
+    } catch (e) {}
+    return 'UTC';
+  }
+
+  function formatDateInTimezone(dateInput, timezone = 'UTC') {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (isNaN(d.getTime())) return '';
+    const tz = resolveEffectiveTimezone(timezone);
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(d);
+      const y = parts.find(p => p.type === 'year')?.value;
+      const m = parts.find(p => p.type === 'month')?.value;
+      const day = parts.find(p => p.type === 'day')?.value;
+      if (y && m && day) return `${y}-${m}-${day}`;
+    } catch (e) {}
     const y = d.getUTCFullYear();
     const m = String(d.getUTCMonth() + 1).padStart(2, '0');
     const day = String(d.getUTCDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   }
 
-  function getRelativeIsoDate(daysOffset) {
-    const now = getNowDate();
-    const shifted = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysOffset));
-    return toIsoDateString(shifted);
+  function toIsoDateString(dateObj, timezone = 'UTC') {
+    return formatDateInTimezone(dateObj, timezone) || new Date().toISOString().slice(0, 10);
+  }
+
+  function getRelativeIsoDate(daysOffset, timezone = 'UTC') {
+    const todayInTz = formatDateInTimezone(getNowDate(), timezone);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayInTz)) {
+      const now = getNowDate();
+      const shifted = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysOffset));
+      return shifted.toISOString().slice(0, 10);
+    }
+    const [y, m, d] = todayInTz.split('-').map(Number);
+    const shifted = new Date(Date.UTC(y, m - 1, d + Number(daysOffset || 0)));
+    const yy = shifted.getUTCFullYear();
+    const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(shifted.getUTCDate()).padStart(2, '0');
+    return `${yy}-${mm}-${dd}`;
   }
 
   function formatDisplayDate(isoDateStr) {
@@ -409,14 +448,77 @@
   // ==========================================================================
 
   /**
+   * Normalizes raw provider status codes (API-Sports v3, ESPN Scoreboard, football-data, etc.)
+   * into authoritative short status codes while strictly separating completed (FT/AET/PEN)
+   * from scheduled, in-play, postponed, cancelled, abandoned, or suspended fixtures.
+   */
+  function normalizeMatchStatusCode(rawStatus, rawLongStatus = '') {
+    const code = String(rawStatus || '').trim().toUpperCase();
+    const longDesc = String(rawLongStatus || '').trim().toUpperCase();
+    const combined = `${code} ${longDesc}`.trim();
+
+    // 1. Explicit non-completed / unusual statuses checked FIRST (never misclassified as completed)
+    if (['PST', 'POSTPONED', 'STATUS_POSTPONED', 'POSTP'].includes(code) || /\bPOSTPONED\b/.test(longDesc)) return 'PST';
+    if (['CANC', 'CANCELLED', 'CANCELED', 'STATUS_CANCELED', 'STATUS_CANCELLED'].includes(code) || /\bCANCEL(LED|ED)\b/.test(longDesc)) return 'CANC';
+    if (['ABD', 'ABANDONED', 'STATUS_ABANDONED'].includes(code) || /\bABANDONED\b/.test(longDesc)) return 'ABD';
+    if (['SUSP', 'SUSPENDED', 'STATUS_SUSPENDED'].includes(code) || /\bSUSPENDED\b/.test(longDesc)) return 'SUSP';
+    if (['INT', 'INTERRUPTED', 'STATUS_DELAYED', 'STATUS_RAIN_DELAY'].includes(code) || /\bINTERRUPTED\b/.test(longDesc)) return 'INT';
+    if (['WO', 'WALKOVER'].includes(code)) return 'WO';
+    if (['AWD', 'AWARDED', 'TECHNICAL LOSS'].includes(code)) return 'AWD';
+
+    // 2. Explicit in-play / live statuses (NEVER completed)
+    if (['HT', 'HALFTIME', 'HALF TIME', 'HALF_TIME', 'STATUS_HALFTIME'].includes(code)) return 'HT';
+    if (['1H', 'FIRST_HALF', 'STATUS_FIRST_HALF'].includes(code)) return '1H';
+    if (['2H', 'SECOND_HALF', 'STATUS_SECOND_HALF'].includes(code)) return '2H';
+    if (['ET', 'EXTRA_TIME', 'STATUS_OVERTIME', 'STATUS_EXTRA_TIME'].includes(code)) return 'ET';
+    if (['BT', 'BREAK_TIME'].includes(code)) return 'BT';
+    if (['P', 'PENALTY_IN_PROGRESS', 'STATUS_SHOOTOUT'].includes(code)) return 'P';
+    if (['LIVE', 'IN_PLAY', 'INPLAY', 'STATUS_IN_PROGRESS'].includes(code)) return 'LIVE';
+
+    // 3. Explicit scheduled statuses (NEVER completed)
+    if (['NS', 'NOT_STARTED', 'SCHEDULED', 'TIMED', 'PRE', 'STATUS_SCHEDULED'].includes(code)) return 'NS';
+    if (['TBD', 'STATUS_TBD'].includes(code)) return 'TBD';
+
+    // 4. Confirmed completed statuses ONLY: PEN, AET, FT
+    if (
+      ['PEN', 'FT-PEN', 'FT_PEN', 'AFTER_PENALTIES', 'FINAL_PEN', 'STATUS_FINAL_PEN', 'STATUS_FINAL_PENALTIES', 'PENALTIES_FINISHED'].includes(code) ||
+      /FINISHED AFTER PENALT|AFTER PENALTIES|FINAL\/PEN/.test(combined)
+    ) {
+      return 'PEN';
+    }
+    if (
+      ['AET', 'FT-AET', 'FT_AET', 'AFTER_EXTRA_TIME', 'FINAL_AET', 'STATUS_FINAL_AET'].includes(code) ||
+      /FINISHED AFTER EXTRA TIME|AFTER EXTRA TIME/.test(combined)
+    ) {
+      return 'AET';
+    }
+    if (
+      ['FT', 'FULL_TIME', 'FULL TIME', 'FINISHED', 'FINAL', 'STATUS_FULL_TIME', 'STATUS_FINAL', 'MATCH FINISHED'].includes(code) ||
+      /^MATCH FINISHED$|^FULL TIME$/.test(longDesc)
+    ) {
+      return 'FT';
+    }
+
+    return code || 'UNKNOWN';
+  }
+
+  /**
    * Normalizes raw API-Sports v3 fixture OR internal MATCH_DATA fixture into a canonical candidate record.
    */
-  function normalizeRawFixture(raw, fetchedAtIso = null) {
+  function normalizeRawFixture(raw, fetchedAtIso = null, timezone = 'UTC') {
     if (!raw || typeof raw !== 'object') return null;
+
+    const parseOptionalInt = (v) => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = Number(v);
+      return Number.isInteger(n) ? n : null;
+    };
 
     // Shape A: API-Sports v3 ({ fixture, league, teams, goals, score })
     if (raw.fixture && raw.teams) {
-      const stShort = String(raw.fixture.status && raw.fixture.status.short || '').trim().toUpperCase();
+      const rawShort = raw.fixture.status && (raw.fixture.status.short || raw.fixture.status.providerRawStatus || '');
+      const rawLong = raw.fixture.status && raw.fixture.status.long || '';
+      const stShort = normalizeMatchStatusCode(rawShort, rawLong);
       const compMeta = resolveCompetitionMeta(
         raw.league && raw.league.name,
         raw.league && raw.league.id,
@@ -425,14 +527,31 @@
       );
       const homeName = String(raw.teams.home && raw.teams.home.name || '').trim();
       const awayName = String(raw.teams.away && raw.teams.away.name || '').trim();
-      const htHome = raw.score && raw.score.halftime && raw.score.halftime.home !== null && raw.score.halftime.home !== undefined
-        ? Number(raw.score.halftime.home) : null;
-      const htAway = raw.score && raw.score.halftime && raw.score.halftime.away !== null && raw.score.halftime.away !== undefined
-        ? Number(raw.score.halftime.away) : null;
-      const penHome = raw.score && raw.score.penalty && raw.score.penalty.home !== null && raw.score.penalty.home !== undefined
-        ? Number(raw.score.penalty.home) : null;
-      const penAway = raw.score && raw.score.penalty && raw.score.penalty.away !== null && raw.score.penalty.away !== undefined
-        ? Number(raw.score.penalty.away) : null;
+
+      // Primary score from goals.home/away, with clean fallback to score.extratime / score.fulltime for completed matches
+      let homeScore = parseOptionalInt(raw.goals && raw.goals.home);
+      let awayScore = parseOptionalInt(raw.goals && raw.goals.away);
+      if (COMPLETED_STATUSES.includes(stShort) && (homeScore === null || awayScore === null)) {
+        const etH = parseOptionalInt(raw.score && raw.score.extratime && raw.score.extratime.home);
+        const etA = parseOptionalInt(raw.score && raw.score.extratime && raw.score.extratime.away);
+        const ftH = parseOptionalInt(raw.score && raw.score.fulltime && raw.score.fulltime.home);
+        const ftA = parseOptionalInt(raw.score && raw.score.fulltime && raw.score.fulltime.away);
+        if (stShort !== 'FT' && etH !== null && etA !== null) {
+          homeScore = etH;
+          awayScore = etA;
+        } else if (ftH !== null && ftA !== null) {
+          homeScore = ftH;
+          awayScore = ftA;
+        }
+      }
+
+      const htHome = parseOptionalInt(raw.score && raw.score.halftime && raw.score.halftime.home);
+      const htAway = parseOptionalInt(raw.score && raw.score.halftime && raw.score.halftime.away);
+      const penHome = parseOptionalInt(raw.score && raw.score.penalty && raw.score.penalty.home);
+      const penAway = parseOptionalInt(raw.score && raw.score.penalty && raw.score.penalty.away);
+
+      const kickoffIso = raw.fixture.date || null;
+      const derivedMatchDate = kickoffIso ? formatDateInTimezone(kickoffIso, timezone) : null;
 
       return {
         matchId: raw.fixture.id !== undefined && raw.fixture.id !== null ? String(raw.fixture.id) : '',
@@ -442,21 +561,23 @@
         awayLogo: resolveSafeClubCrest(awayName, raw.teams.away && raw.teams.away.logo, false),
         competition: compMeta.name,
         competitionMeta: compMeta,
-        homeScore: raw.goals && raw.goals.home !== null && raw.goals.home !== undefined ? Number(raw.goals.home) : null,
-        awayScore: raw.goals && raw.goals.away !== null && raw.goals.away !== undefined ? Number(raw.goals.away) : null,
-        halfTimeScore: (Number.isInteger(htHome) && Number.isInteger(htAway)) ? { home: htHome, away: htAway } : null,
-        penaltyScore: (Number.isInteger(penHome) && Number.isInteger(penAway)) ? { home: penHome, away: penAway } : null,
+        homeScore,
+        awayScore,
+        halfTimeScore: (htHome !== null && htAway !== null) ? { home: htHome, away: htAway } : null,
+        penaltyScore: (penHome !== null && penAway !== null) ? { home: penHome, away: penAway } : null,
         status: stShort,
+        providerRawStatus: String(rawShort || rawLong || stShort),
         elapsed: raw.fixture.status && raw.fixture.status.elapsed != null ? Number(raw.fixture.status.elapsed) : null,
-        kickoffAt: raw.fixture.date || null,
-        matchDate: raw.fixture.date ? String(raw.fixture.date).slice(0, 10) : null,
+        kickoffAt: kickoffIso,
+        matchDate: derivedMatchDate,
         fetchedAt: fetchedAtIso || new Date().toISOString(),
-        source: 'API_SPORTS_V3'
+        source: raw._provider || 'API_SPORTS_V3'
       };
     }
 
     // Shape B: Already-normalized or internal match record
-    const stShort = String(raw.status || raw.finalStatus || raw.statusShort || '').trim().toUpperCase();
+    const rawShort = raw.status || raw.finalStatus || raw.statusShort || '';
+    const stShort = normalizeMatchStatusCode(rawShort, raw.statusLong || '');
     const homeName = String(raw.homeTeam?.name || raw.homeTeam || raw.home || '').trim();
     const awayName = String(raw.awayTeam?.name || raw.awayTeam || raw.away || '').trim();
     const compMeta = resolveCompetitionMeta(
@@ -465,15 +586,14 @@
       raw.country,
       raw.competitionLogo || raw.leagueLogo
     );
-    const hScore = raw.homeScore !== undefined && raw.homeScore !== null
-      ? Number(raw.homeScore)
-      : (raw.scores && raw.scores.home !== undefined && raw.scores.home !== null ? Number(raw.scores.home) : null);
-    const aScore = raw.awayScore !== undefined && raw.awayScore !== null
-      ? Number(raw.awayScore)
-      : (raw.scores && raw.scores.away !== undefined && raw.scores.away !== null ? Number(raw.scores.away) : null);
+    const hScore = parseOptionalInt(raw.homeScore !== undefined ? raw.homeScore : (raw.scores && raw.scores.home));
+    const aScore = parseOptionalInt(raw.awayScore !== undefined ? raw.awayScore : (raw.scores && raw.scores.away));
     const htObj = raw.halfTimeScore && Number.isInteger(Number(raw.halfTimeScore.home)) && Number.isInteger(Number(raw.halfTimeScore.away))
       ? { home: Number(raw.halfTimeScore.home), away: Number(raw.halfTimeScore.away) }
       : null;
+
+    const kickoffIso = raw.kickoffAt || raw.date || null;
+    const derivedMatchDate = raw.matchDate || (kickoffIso ? formatDateInTimezone(kickoffIso, timezone) : null);
 
     return {
       matchId: String(raw.matchId || raw.id || '').trim(),
@@ -488,9 +608,10 @@
       halfTimeScore: htObj,
       penaltyScore: raw.penaltyScore || null,
       status: stShort,
+      providerRawStatus: String(rawShort || stShort),
       elapsed: raw.elapsed != null ? Number(raw.elapsed) : null,
-      kickoffAt: raw.kickoffAt || raw.date || null,
-      matchDate: raw.matchDate || (raw.kickoffAt ? String(raw.kickoffAt).slice(0, 10) : (raw.date ? String(raw.date).slice(0, 10) : null)),
+      kickoffAt: kickoffIso,
+      matchDate: derivedMatchDate,
       fetchedAt: raw.fetchedAt || fetchedAtIso || new Date().toISOString(),
       source: raw.source || 'DEEPPREDICTBET_VERIFIED_FEED'
     };
@@ -634,7 +755,7 @@
 
     const list = Array.isArray(rawFixtures) ? rawFixtures : [];
     for (const raw of list) {
-      const normalized = normalizeRawFixture(raw, options.fetchedAt);
+      const normalized = normalizeRawFixture(raw, options.fetchedAt, options.timezone || 'UTC');
       if (!normalized) {
         flaggedForReview.push({ match: null, reasons: ['Malformed fixture object'] });
         continue;
@@ -688,14 +809,127 @@
       return String(a.kickoffAt || '').localeCompare(String(b.kickoffAt || ''));
     });
 
+    // Compute detailed status breakdown & exclusion reasons for Admin Diagnostics (Section 7)
+    const ftCount = verifiedCompleted.filter(m => m.status === 'FT').length;
+    const aetCount = verifiedCompleted.filter(m => m.status === 'AET').length;
+    const penCount = verifiedCompleted.filter(m => m.status === 'PEN').length;
+    const completedFlaggedCount = flaggedForReview.filter(f => f.match && COMPLETED_STATUSES.includes(f.match.status)).length;
+
+    const reasonCountsMap = new Map();
+    const bumpReason = (label) => reasonCountsMap.set(label, (reasonCountsMap.get(label) || 0) + 1);
+    for (const m of nonCompletedOrUnusual) {
+      const stLabel = m.statusInfo ? `${m.statusInfo.label} (${m.statusInfo.code})` : `Not Completed (${m.status || 'UNKNOWN'})`;
+      bumpReason(stLabel);
+    }
+    for (const f of flaggedForReview) {
+      const r = Array.isArray(f.reasons) && f.reasons.length > 0 ? f.reasons[0] : 'Failed verification checks';
+      bumpReason(r);
+    }
+    if (duplicatesRemoved.length > 0) {
+      reasonCountsMap.set('Duplicate fixture prevented', duplicatesRemoved.length);
+    }
+
+    const exclusionReasons = Array.from(reasonCountsMap.entries())
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count);
+
     return {
       verifiedCompleted,
       nonCompletedOrUnusual,
       flaggedForReview,
       duplicatesRemoved,
       revisionsDetected,
+      statusBreakdown: {
+        ft: ftCount,
+        aet: aetCount,
+        pen: penCount,
+        completedFound: ftCount + aetCount + penCount + completedFlaggedCount,
+        excludedTotal: nonCompletedOrUnusual.length + flaggedForReview.length + duplicatesRemoved.length
+      },
+      exclusionReasons,
       totalInspected: list.length,
       verifiedAt: new Date(options.nowMs || getNowDate().getTime()).toISOString()
+    };
+  }
+
+  /**
+   * Classifies zero-result or populated pipeline states into 6 explicit diagnostic cases (Section 7).
+   */
+  function classifyPipelineDiagnosticState(batch) {
+    if (!batch) {
+      return {
+        code: 'API_NO_DATA',
+        title: 'No Data Retrieved Yet',
+        message: 'Select a matchday date to retrieve verified football results from the configured provider.'
+      };
+    }
+    if (Array.isArray(batch.verifiedCompleted) && batch.verifiedCompleted.length > 0) {
+      return {
+        code: 'POPULATED',
+        title: 'Verified Results Ready',
+        message: `${batch.verifiedCompleted.length} verified completed match${batch.verifiedCompleted.length === 1 ? '' : 'es'} ready for selection.`
+      };
+    }
+
+    const apiDiag = batch.apiDiagnostics || {};
+    const dateLabel = formatDisplayDate(batch.date || '');
+
+    // Case 4: API request failed
+    if (batch.apiError && batch.totalInspected === 0 && !apiDiag.fallbackActivated) {
+      return {
+        code: 'API_REQUEST_FAILED',
+        title: 'Football Data API Request Failed',
+        message: `The football data request failed for ${dateLabel}: ${batch.apiError}. Use Retry or check provider configuration in diagnostics below.`
+      };
+    }
+
+    // Case 6: Results excluded because of invalid or missing data
+    const invalidDataFlagged = (batch.flaggedForReview || []).filter(f =>
+      Array.isArray(f.reasons) && f.reasons.some(r => /score|team|match ID|kickoff|Malformed/i.test(r))
+    );
+    if (invalidDataFlagged.length > 0) {
+      return {
+        code: 'EXCLUDED_INVALID_DATA',
+        title: 'Completed Results Excluded (Invalid or Missing Data)',
+        message: `${invalidDataFlagged.length} fixture(s) for ${dateLabel} were excluded due to missing or invalid scores, team names, match ID, or kickoff timestamps.`
+      };
+    }
+
+    // Case 5: Results retrieved but failed verification
+    if ((batch.flaggedForReview || []).length > 0 || ((batch.duplicatesRemoved || []).length > 0 && (batch.nonCompletedOrUnusual || []).length === 0)) {
+      return {
+        code: 'FAILED_VERIFICATION',
+        title: 'Results Retrieved But Failed Verification',
+        message: `Fixtures were returned for ${dateLabel}, but none passed strict Full-Time verification checks.`
+      };
+    }
+
+    // Case 2: Matches scheduled or in-play, but not yet completed
+    if ((batch.nonCompletedOrUnusual || []).length > 0) {
+      const liveCount = batch.nonCompletedOrUnusual.filter(m => m.statusInfo && m.statusInfo.tone === 'live').length;
+      const schedCount = batch.nonCompletedOrUnusual.filter(m => m.statusInfo && m.statusInfo.tone === 'scheduled').length;
+      const unusualCount = batch.nonCompletedOrUnusual.filter(m => m.statusInfo && m.statusInfo.tone === 'unusual').length;
+      return {
+        code: 'MATCHES_NOT_COMPLETED',
+        title: 'Matches Scheduled / In-Play — Not Completed Yet',
+        message: `${batch.nonCompletedOrUnusual.length} fixture(s) found for ${dateLabel} (${liveCount} In-Play, ${schedCount} Scheduled, ${unusualCount} Postponed/Unusual), but 0 have reached confirmed Full Time (FT / AET / PEN) yet.`
+      };
+    }
+
+    // Case 3: API returned no data (empty response payload / provider unavailable)
+    if (apiDiag.primaryStatus === 'ERROR' && apiDiag.secondaryLeaguesSucceeded === 0) {
+      return {
+        code: 'API_NO_DATA',
+        title: 'API Returned No Data',
+        message: `The football data provider returned no fixture payload for ${dateLabel}. ${apiDiag.primaryError ? `Primary API reported: ${apiDiag.primaryError}` : ''}`
+      };
+    }
+
+    // Case 1: No matches scheduled across covered competitions for this date
+    return {
+      code: 'NO_MATCHES_SCHEDULED',
+      title: 'No Matches Scheduled',
+      message: `No scheduled or completed fixtures were recorded across covered competitions for ${dateLabel}. Select another matchday date with finished matches.`
     };
   }
 
@@ -709,14 +943,26 @@
   // ==========================================================================
 
   async function fetchResultsForDate(isoDate, options = {}) {
-    const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))
-      ? String(isoDate).slice(0, 10)
-      : getRelativeIsoDate(0);
+    const rawDateStr = String(isoDate || '').trim();
+    const effectiveTz = resolveEffectiveTimezone(options.timezone || 'UTC');
 
-    const todayIso = getRelativeIsoDate(0);
+    // Never silently substitute today's date when an explicit invalid date string was passed
+    if (rawDateStr && !/^\d{4}-\d{2}-\d{2}$/.test(rawDateStr)) {
+      const errBatch = verifyResultsBatch([], { fetchedAt: new Date().toISOString(), timezone: effectiveTz });
+      errBatch.date = rawDateStr;
+      errBatch.timezone = effectiveTz;
+      errBatch.apiError = `Invalid date format "${rawDateStr}". Expected YYYY-MM-DD.`;
+      errBatch.apiDiagnostics = { httpStatus: 400, primaryStatus: 'ERROR', primaryError: errBatch.apiError, activeProvider: 'None', fallbackActivated: false, retrievedCount: 0 };
+      errBatch.diagnosticState = classifyPipelineDiagnosticState(errBatch);
+      return errBatch;
+    }
+
+    const targetDate = rawDateStr || getRelativeIsoDate(0, effectiveTz);
+    const todayIso = getRelativeIsoDate(0, effectiveTz);
     const isHistorical = targetDate < todayIso;
     const ttlMs = isHistorical ? 10 * 60 * 1000 : 60 * 1000;
-    const cached = resultsDateCache.get(targetDate);
+    const cacheKey = `${targetDate}::${effectiveTz}`;
+    const cached = resultsDateCache.get(cacheKey);
 
     if (!options.forceRefresh && cached && (Date.now() - cached.cachedAt) < ttlMs) {
       return cached.batch;
@@ -725,38 +971,68 @@
     let rawFixtures = [];
     let apiError = null;
     let fetchedAt = new Date().toISOString();
+    let apiDiagnostics = {
+      requestedDate: targetDate,
+      requestedTimezone: effectiveTz,
+      httpStatus: null,
+      primaryProvider: 'API-Sports v3',
+      primaryStatus: 'UNKNOWN',
+      primaryError: null,
+      activeProvider: 'API-Sports v3',
+      fallbackActivated: false,
+      paging: { current: 1, total: 1, pagesFetched: 0 },
+      retrievedCount: 0,
+      fetchedAt
+    };
 
     if (typeof root.fetch === 'function') {
       try {
-        const res = await root.fetch(`/api/fixtures?date=${encodeURIComponent(targetDate)}`, {
+        const refreshFlag = options.forceRefresh ? '&refresh=1' : '';
+        const endpointUrl = `/api/fixtures?date=${encodeURIComponent(targetDate)}&timezone=${encodeURIComponent(effectiveTz)}${refreshFlag}`;
+        const res = await root.fetch(endpointUrl, {
           headers: { 'Accept': 'application/json' }
         });
+        apiDiagnostics.httpStatus = res ? res.status : 0;
         if (res && res.ok) {
           const json = await res.json();
+          if (json && json.diagnostics) {
+            apiDiagnostics = { ...apiDiagnostics, ...json.diagnostics };
+          }
           if (json && Array.isArray(json.response)) {
             rawFixtures = json.response;
           }
           if (json && json.fetchedAt) fetchedAt = json.fetchedAt;
+          if (json && json.success === false && json.error) {
+            apiError = json.error;
+          } else if (apiDiagnostics.primaryStatus === 'ERROR' && !apiDiagnostics.fallbackActivated && rawFixtures.length === 0) {
+            apiError = apiDiagnostics.primaryError || 'Football data provider returned an error.';
+          }
         } else {
           apiError = `Fixtures provider returned HTTP ${res ? res.status : 'error'}`;
+          apiDiagnostics.primaryStatus = 'ERROR';
+          apiDiagnostics.primaryError = apiError;
         }
       } catch (err) {
         apiError = err && err.message ? err.message : 'Unable to reach fixtures provider';
+        apiDiagnostics.httpStatus = 0;
+        apiDiagnostics.primaryStatus = 'ERROR';
+        apiDiagnostics.primaryError = apiError;
       }
     }
 
     // Supplement ONLY with already-verified completed matches matching this exact date from PredictionSettlementLedger
     // (Never fabricates unverified fixtures or matches from other dates!)
-    if (rawFixtures.length === 0 && root.PredictionSettlementLedger && typeof root.PredictionSettlementLedger.getRecentSettledPredictions === 'function') {
+    if (rawFixtures.length === 0 && !apiError && root.PredictionSettlementLedger && typeof root.PredictionSettlementLedger.getRecentSettledPredictions === 'function') {
       try {
         const ledgerRes = root.PredictionSettlementLedger.getRecentSettledPredictions({
           limit: 100,
           minWindowDays: 365,
-          progressive: true
+          progressive: true,
+          now: getNowDate().getTime()
         });
         const ledgerMatches = (ledgerRes && Array.isArray(ledgerRes.records) ? ledgerRes.records : [])
           .filter(r => {
-            const dStr = r.kickoffAt ? String(r.kickoffAt).slice(0, 10) : (r.matchDate ? String(r.matchDate).slice(0, 10) : '');
+            const dStr = r.kickoffAt ? formatDateInTimezone(r.kickoffAt, effectiveTz) : (r.matchDate ? String(r.matchDate).slice(0, 10) : '');
             return dStr === targetDate && r.scores && Number.isInteger(Number(r.scores.home)) && Number.isInteger(Number(r.scores.away));
           })
           .map(r => ({
@@ -777,11 +1053,26 @@
       } catch (e) {}
     }
 
-    const batch = verifyResultsBatch(rawFixtures, { fetchedAt });
+    const batch = verifyResultsBatch(rawFixtures, { fetchedAt, timezone: effectiveTz });
     batch.date = targetDate;
+    batch.timezone = effectiveTz;
     batch.apiError = apiError;
+    batch.apiDiagnostics = {
+      ...apiDiagnostics,
+      retrievedCount: rawFixtures.length,
+      fetchedAt
+    };
+    batch.diagnosticState = classifyPipelineDiagnosticState(batch);
 
-    resultsDateCache.set(targetDate, { cachedAt: Date.now(), batch });
+    if (!apiError) {
+      adminState.lastSuccessfulFetchAt = fetchedAt;
+    }
+
+    // Never cache failed or errored responses (allows instant recovery on Retry)
+    if (!apiError && (rawFixtures.length > 0 || apiDiagnostics.primaryStatus === 'OK' || apiDiagnostics.fallbackActivated)) {
+      resultsDateCache.set(cacheKey, { cachedAt: Date.now(), batch });
+    }
+
     return batch;
   }
 
@@ -1007,8 +1298,8 @@
       <text x="${padX + 60}" y="${headerTop + 44}" fill="#94a3b8" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="2.4">VERIFIED FOOTBALL RESULTS CENTRE</text>
 
       <!-- Verified Date Pill (Top Right) -->
-      <rect x="${W - padX - 230}" y="${headerTop + 4}" width="230" height="38" rx="19" fill="rgba(16,185,129,0.12)" stroke="rgba(16,185,129,0.45)" stroke-width="1.5"/>
-      <text x="${W - padX - 115}" y="${headerTop + 28}" text-anchor="middle" fill="#34d399" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" letter-spacing="1.2">✓ VERIFIED · ${escapeXml(displayDate)}</text>
+      <rect x="${W - padX - 250}" y="${headerTop + 4}" width="250" height="38" rx="19" fill="${completedMatches.length > 0 ? 'rgba(16,185,129,0.12)' : 'rgba(245,158,11,0.14)'}" stroke="${completedMatches.length > 0 ? 'rgba(16,185,129,0.45)' : 'rgba(245,158,11,0.5)'}" stroke-width="1.5"/>
+      <text x="${W - padX - 125}" y="${headerTop + 28}" text-anchor="middle" fill="${completedMatches.length > 0 ? '#34d399' : '#fbbf24'}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" letter-spacing="1.2">${completedMatches.length > 0 ? `✓ VERIFIED · ${escapeXml(displayDate)}` : `0 SELECTED · ${escapeXml(displayDate)}`}</text>
     `;
 
     // Headline + Subtitle Block
@@ -1943,8 +2234,9 @@
 
     // Immediate non-blocking render so the page appears instantly with zero full-screen splash
     if (options.initialData) {
-      publicState.lastData = verifyResultsBatch(options.initialData);
+      publicState.lastData = verifyResultsBatch(options.initialData, { timezone: publicState.timezone });
       publicState.lastData.date = publicState.selectedDate;
+      publicState.lastData.diagnosticState = classifyPipelineDiagnosticState(publicState.lastData);
       publicState.loading = false;
       publicState.lastFetchError = null;
       renderPublicResultsCentreDom();
@@ -1955,7 +2247,10 @@
     renderPublicResultsCentreDom();
 
     try {
-      const batch = await fetchResultsForDate(publicState.selectedDate, { forceRefresh: !!options.forceRefresh });
+      const batch = await fetchResultsForDate(publicState.selectedDate, {
+        forceRefresh: !!options.forceRefresh,
+        timezone: publicState.timezone
+      });
       if (seq !== publicFetchSeq) return batch;
       publicState.lastData = batch;
       publicState.lastFetchError = batch.apiError || null;
@@ -2086,9 +2381,26 @@
     };
 
     const autoCfg = pubState.automationConfig || { autoPublishEnabled: false, emergencyStop: false };
-    const todayIso = getRelativeIsoDate(0);
-    const yestIso = getRelativeIsoDate(-1);
+    const effectiveAdminTz = resolveEffectiveTimezone(adminState.timezone);
+    const todayIso = getRelativeIsoDate(0, effectiveAdminTz);
+    const yestIso = getRelativeIsoDate(-1, effectiveAdminTz);
     const activeDate = adminState.selectedDate || todayIso;
+
+    const diagState = batch.diagnosticState || classifyPipelineDiagnosticState(batch);
+    const apiDiag = batch.apiDiagnostics || {};
+    const breakdown = batch.statusBreakdown || {
+      ft: allVerified.filter(m => m.status === 'FT').length,
+      aet: allVerified.filter(m => m.status === 'AET').length,
+      pen: allVerified.filter(m => m.status === 'PEN').length,
+      completedFound: allVerified.length,
+      excludedTotal: (batch.nonCompletedOrUnusual || []).length + (batch.flaggedForReview || []).length + (batch.duplicatesRemoved || []).length
+    };
+    const exclusionReasons = Array.isArray(batch.exclusionReasons) ? batch.exclusionReasons : [];
+    const apiStatusLabel = batch.apiError
+      ? `FAILED (HTTP ${apiDiag.httpStatus || 'ERR'})`
+      : (apiDiag.fallbackActivated
+        ? `OK via Verified Fallback (${apiDiag.activeProvider || 'ESPN Official'})`
+        : `OK (HTTP ${apiDiag.httpStatus || 200} · ${apiDiag.activeProvider || 'API-Sports v3'})`);
 
     const statusBannerHtml = adminState.statusMessage ? `
       <div style="margin-bottom:16px;padding:12px 16px;border-radius:10px;font-size:0.82rem;font-weight:700;background:${adminState.statusTone === 'error' ? 'rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.45);color:#fca5a5' : (adminState.statusTone === 'success' ? 'rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.45);color:#6ee7b7' : 'rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.45);color:#bae6fd')};">
@@ -2113,7 +2425,7 @@
           </div>
         ` : ''}
 
-        <!-- Top Control Row: Date, Quick Selectors & Global Emergency Stop -->
+        <!-- Top Control Row: Date, Timezone, Quick Selectors & Global Emergency Stop -->
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid rgba(255,255,255,0.08);">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
             <label style="display:inline-flex;align-items:center;gap:6px;background:rgba(15,23,42,0.9);border:1px solid rgba(148,163,184,0.3);padding:6px 12px;border-radius:10px;font-size:0.78rem;color:#e2e8f0;font-weight:700;">
@@ -2122,8 +2434,13 @@
                 onchange="window.FootballResultsCentreEngine.adminLoadDate(this.value)"
                 style="background:transparent;border:none;color:#ffffff;font-weight:800;outline:none;">
             </label>
+            <select id="rc-admin-timezone-select" aria-label="Admin timezone" onchange="window.FootballResultsCentreEngine.adminSetTimezone(this.value)"
+              style="background:rgba(15,23,42,0.9);border:1px solid rgba(148,163,184,0.3);color:#e2e8f0;padding:7px 10px;border-radius:10px;font-size:0.74rem;font-weight:700;">
+              ${TIMEZONE_OPTIONS.map(tz => `<option value="${escapeHtml(tz.value)}" ${adminState.timezone === tz.value ? 'selected' : ''}>🕒 ${escapeHtml(tz.label)}</option>`).join('')}
+            </select>
             <button type="button" onclick="window.FootballResultsCentreEngine.adminLoadDate('${todayIso}')" class="btn btn-secondary" style="font-size:0.74rem;padding:7px 12px;">Today</button>
             <button type="button" onclick="window.FootballResultsCentreEngine.adminLoadDate('${yestIso}')" class="btn btn-secondary" style="font-size:0.74rem;padding:7px 12px;">Yesterday</button>
+            <button type="button" onclick="window.FootballResultsCentreEngine.adminLoadDate('${escapeHtml(activeDate)}', null, true)" class="btn btn-secondary" style="font-size:0.74rem;padding:7px 12px;">🔄 Reload Scores</button>
             <button type="button" id="rc-admin-select-all-btn" onclick="window.FootballResultsCentreEngine.adminSelectAllCompleted()" class="btn btn-primary" style="font-size:0.74rem;padding:7px 12px;">
               ✓ Select All Completed (${allVerified.length})
             </button>
@@ -2186,31 +2503,43 @@
             </div>
 
             <!-- 2. Verified Competitions & Individual Match Selection + Reordering -->
-            <div style="background:rgba(15,23,42,0.85);border:1px solid rgba(148,163,184,0.2);border-radius:14px;padding:16px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div id="rc-admin-verified-matches-panel" style="background:rgba(15,23,42,0.85);border:1px solid rgba(148,163,184,0.2);border-radius:14px;padding:16px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
                 <h4 style="margin:0;color:#10b981;font-size:0.84rem;font-weight:900;text-transform:uppercase;letter-spacing:0.6px;">
-                  2. Verified Matches &amp; Display Order (${selectedMatches.length} Selected)
+                  2. Verified Matches &amp; Display Order (${selectedMatches.length} Selected / ${allVerified.length} Eligible)
                 </h4>
-                <span style="font-size:0.7rem;color:#94a3b8;">Only FT / AET / PEN verified</span>
+                <span style="font-size:0.7rem;color:#94a3b8;">FT (${breakdown.ft}) · AET (${breakdown.aet}) · PEN (${breakdown.pen})</span>
               </div>
 
               ${adminState.loadingFixtures ? `
-                <div style="padding:18px;text-align:center;color:#93c5fd;font-size:0.82rem;">Verifying completed fixtures for ${escapeHtml(activeDate)}...</div>
+                <div style="padding:18px;text-align:center;color:#93c5fd;font-size:0.82rem;">Retrieving &amp; verifying completed fixtures for ${escapeHtml(formatDisplayDate(activeDate))} (${escapeHtml(effectiveAdminTz)})...</div>
               ` : (compGroupsAll.length === 0 ? `
-                <div style="padding:18px;text-align:center;color:#94a3b8;font-size:0.8rem;">
-                  No verified completed matches found for ${escapeHtml(formatDisplayDate(activeDate))}. Select another date with finished fixtures.
+                <div id="rc-admin-empty-diagnostic-box" data-empty-code="${escapeHtml(diagState.code)}" style="padding:16px;border-radius:10px;background:rgba(15,23,42,0.9);border:1px solid ${diagState.code === 'API_REQUEST_FAILED' ? 'rgba(239,68,68,0.45)' : 'rgba(245,158,11,0.35)'};text-align:left;">
+                  <div style="font-weight:900;font-size:0.84rem;color:${diagState.code === 'API_REQUEST_FAILED' ? '#fca5a5' : '#fde68a'};margin-bottom:4px;">
+                    ${escapeHtml(diagState.title)}
+                  </div>
+                  <div style="font-size:0.77rem;color:#cbd5e1;line-height:1.45;margin-bottom:10px;">
+                    ${escapeHtml(diagState.message)}
+                  </div>
+                  <button type="button" onclick="window.FootballResultsCentreEngine.adminLoadDate('${escapeHtml(activeDate)}', null, true)" class="btn btn-secondary" style="font-size:0.72rem;padding:5px 12px;">
+                    ↻ Retry Fetch for ${escapeHtml(formatDisplayDate(activeDate))}
+                  </button>
                 </div>
               ` : `
-                <div style="display:flex;flex-direction:column;gap:10px;max-height:390px;overflow-y:auto;padding-right:4px;">
+                <div style="display:flex;flex-direction:column;gap:10px;max-height:430px;overflow-y:auto;padding-right:4px;">
                   ${compGroupsAll.map((g, gIdx) => {
                     const isCompChecked = adminState.selectedCompetitions.has(g.competition);
                     const safeCompEsc = escapeHtml(g.competition.replace(/'/g, "\\'"));
+                    const compLogoImg = g.meta && g.meta.logoUrl
+                      ? `<img src="${escapeHtml(g.meta.logoUrl)}" alt="${escapeHtml(g.competition)} logo" width="18" height="18" loading="lazy" style="width:18px;height:18px;object-fit:contain;border-radius:4px;background:rgba(255,255,255,0.92);padding:1px;flex-shrink:0;" onerror="this.style.display='none'">`
+                      : `<span>${escapeHtml(g.meta.flag)}</span>`;
                     return `
-                      <div style="background:rgba(9,15,30,0.85);border:1px solid ${isCompChecked ? escapeHtml(g.meta.accent) + '66' : 'rgba(148,163,184,0.16)'};border-radius:10px;padding:10px;">
+                      <div class="rc-admin-comp-block" data-competition="${escapeHtml(g.competition)}" style="background:rgba(9,15,30,0.85);border:1px solid ${isCompChecked ? escapeHtml(g.meta.accent) + '66' : 'rgba(148,163,184,0.16)'};border-radius:10px;padding:10px;">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
                           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:800;font-size:0.8rem;color:#ffffff;">
                             <input type="checkbox" ${isCompChecked ? 'checked' : ''} onchange="window.FootballResultsCentreEngine.adminToggleCompetition('${safeCompEsc}', this.checked)">
-                            <span>${escapeHtml(g.meta.flag)} ${escapeHtml(g.competition)} (${g.matches.length})</span>
+                            ${compLogoImg}
+                            <span>${escapeHtml(g.competition)} (${g.matches.length})</span>
                           </label>
                           <div style="display:flex;gap:4px;">
                             <button type="button" title="Move competition up" ${gIdx === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminMoveCompetition('${safeCompEsc}', -1)" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.15);color:#cbd5e1;padding:2px 7px;border-radius:6px;font-size:0.7rem;cursor:pointer;">↑</button>
@@ -2218,15 +2547,25 @@
                           </div>
                         </div>
 
-                        <div style="display:flex;flex-direction:column;gap:5px;">
+                        <div style="display:flex;flex-direction:column;gap:6px;">
                           ${g.matches.map((m, mIdx) => {
                             const included = isCompChecked && !adminState.excludedMatchIds.has(m.matchId);
                             const safeId = escapeHtml(m.matchId.replace(/'/g, "\\'"));
+                            const matchDateLabel = formatDisplayDate(m.matchDate || activeDate);
+                            const penTag = (m.status === 'PEN' && m.penaltyScore) ? ` <span style="color:#fbbf24;font-size:0.66rem;">(${m.penaltyScore.home}-${m.penaltyScore.away} pen)</span>` : '';
                             return `
-                              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;background:rgba(255,255,255,0.03);opacity:${included ? '1' : '0.45'};">
-                                <label style="display:flex;align-items:center;gap:7px;font-size:0.75rem;color:#e2e8f0;cursor:pointer;min-width:0;">
+                              <div class="rc-admin-match-row" data-match-id="${escapeHtml(m.matchId)}" data-status="${escapeHtml(m.status)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:8px;background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.05);opacity:${included ? '1' : '0.45'};">
+                                <label style="display:flex;align-items:center;gap:7px;font-size:0.74rem;color:#e2e8f0;cursor:pointer;min-width:0;flex:1;flex-wrap:wrap;">
                                   <input type="checkbox" ${included ? 'checked' : ''} onchange="window.FootballResultsCentreEngine.adminToggleMatch('${safeId}', this.checked)">
-                                  <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(m.homeTeam)} <strong>${m.homeScore}–${m.awayScore}</strong> ${escapeHtml(m.awayTeam)} <span style="color:#34d399;font-size:0.68rem;">${escapeHtml(m.status)}</span></span>
+                                  ${renderClubCrestImgHtml(m.homeTeam, m.homeLogo, 18)}
+                                  <span style="font-weight:700;color:#ffffff;">${escapeHtml(m.homeTeam)}</span>
+                                  <strong style="background:rgba(15,23,42,0.95);border:1px solid ${escapeHtml(g.meta.accent)}66;padding:1px 7px;border-radius:5px;color:#ffffff;font-size:0.76rem;">${m.homeScore}–${m.awayScore}</strong>
+                                  <span style="font-weight:700;color:#ffffff;">${escapeHtml(m.awayTeam)}</span>
+                                  ${renderClubCrestImgHtml(m.awayTeam, m.awayLogo, 18)}
+                                  ${penTag}
+                                  <span style="background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(16,185,129,0.35);padding:1px 6px;border-radius:5px;font-size:0.64rem;font-weight:900;">${escapeHtml(m.status)}</span>
+                                  <span style="color:#94a3b8;font-size:0.66rem;">${escapeHtml(matchDateLabel)}</span>
+                                  <span title="Verified completed fixture" style="color:#38bdf8;font-size:0.64rem;font-weight:800;">✓ Verified</span>
                                 </label>
                                 <div style="display:flex;gap:3px;flex-shrink:0;">
                                   <button type="button" title="Move match up" ${mIdx === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminMoveMatch('${safeCompEsc}', '${safeId}', -1)" style="background:transparent;border:1px solid rgba(255,255,255,0.14);color:#94a3b8;padding:1px 6px;border-radius:5px;font-size:0.66rem;cursor:pointer;">↑</button>
@@ -2242,16 +2581,35 @@
                 </div>
               `)}
 
-              <!-- Data Verification Audit Summary (Excluded / Flagged / Revisions) -->
-              ${(batch.nonCompletedOrUnusual.length > 0 || batch.flaggedForReview.length > 0 || batch.revisionsDetected.length > 0) ? `
-                <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.35);font-size:0.74rem;color:#fde68a;">
-                  <strong>🛡️ Verification Gate Summary:</strong>
-                  ${batch.nonCompletedOrUnusual.length} non-completed/unusual fixture(s) excluded from Full-Time graphics ·
-                  ${batch.flaggedForReview.length} flagged for review ·
-                  ${batch.duplicatesRemoved.length} duplicate(s) filtered ·
-                  ${batch.revisionsDetected.length} score revision(s) detected.
+              <!-- Section 7: Administrator Pipeline Diagnostics Panel -->
+              <div id="rc-admin-diagnostics-panel" style="margin-top:14px;padding:12px 14px;border-radius:12px;background:rgba(7,12,24,0.92);border:1px solid rgba(56,189,248,0.28);font-size:0.73rem;color:#cbd5e1;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                  <strong style="color:#38bdf8;text-transform:uppercase;letter-spacing:0.6px;">🩺 Admin Pipeline Diagnostics</strong>
+                  <span style="font-size:0.68rem;font-weight:800;padding:2px 8px;border-radius:999px;background:${batch.apiError ? 'rgba(239,68,68,0.18);color:#fca5a5' : 'rgba(16,185,129,0.16);color:#34d399'};">${escapeHtml(apiStatusLabel)}</span>
                 </div>
-              ` : ''}
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-bottom:8px;">
+                  <div><span style="color:#64748b;">Selected Date:</span> <strong>${escapeHtml(activeDate)}</strong> (${escapeHtml(effectiveAdminTz)})</div>
+                  <div><span style="color:#64748b;">Fixtures Retrieved:</span> <strong>${batch.totalInspected || 0}</strong></div>
+                  <div><span style="color:#64748b;">Completed Found:</span> <strong>${breakdown.completedFound}</strong></div>
+                  <div><span style="color:#64748b;">FT / AET / PEN:</span> <strong>${breakdown.ft} / ${breakdown.aet} / ${breakdown.pen}</strong></div>
+                  <div><span style="color:#64748b;">Excluded Matches:</span> <strong>${breakdown.excludedTotal}</strong></div>
+                  <div><span style="color:#64748b;">Verified Eligible:</span> <strong style="color:#34d399;">${allVerified.length}</strong></div>
+                  <div><span style="color:#64748b;">Pages Fetched:</span> <strong>${apiDiag.paging ? (apiDiag.paging.pagesFetched || 1) : 1}</strong></div>
+                  <div><span style="color:#64748b;">Last Retrieval:</span> <strong>${escapeHtml(String(adminState.lastSuccessfulFetchAt || apiDiag.fetchedAt || '—').slice(0, 19).replace('T', ' '))}</strong></div>
+                </div>
+                ${exclusionReasons.length > 0 ? `
+                  <div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.06);">
+                    <span style="color:#94a3b8;font-weight:700;">Exclusion Reasons:</span>
+                    ${exclusionReasons.map(r => `<span style="display:inline-block;margin:2px 4px 2px 0;padding:1px 7px;border-radius:999px;background:rgba(245,158,11,0.14);color:#fde68a;font-size:0.68rem;">${escapeHtml(r.reason)}: ${r.count}</span>`).join('')}
+                  </div>
+                ` : ''}
+                ${(batch.apiError || apiDiag.primaryError) ? `
+                  <div style="margin-top:6px;padding:7px 9px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#fca5a5;font-size:0.7rem;">
+                    <strong>API Provider Notice:</strong> ${escapeHtml(batch.apiError || `${apiDiag.primaryProvider || 'Primary API'}: ${apiDiag.primaryError}`)}
+                    ${apiDiag.fallbackActivated ? ' — Automatically recovered via verified secondary sports-data feed.' : ''}
+                  </div>
+                ` : ''}
+              </div>
             </div>
 
             <!-- 3. Automated Caption Generator (Editable) -->
@@ -2285,8 +2643,8 @@
                 </h4>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button type="button" onclick="window.FootballResultsCentreEngine.adminRegenerateGraphic()" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">🔄 Regenerate</button>
-                  <button type="button" onclick="window.FootballResultsCentreEngine.adminDownloadPng()" class="btn btn-primary" style="font-size:0.72rem;padding:6px 12px;">⬇ Download PNG</button>
-                  <button type="button" onclick="window.FootballResultsCentreEngine.adminDownloadSvg()" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">⬇ SVG</button>
+                  <button type="button" ${selectedMatches.length === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadPng()" class="btn btn-primary" style="font-size:0.72rem;padding:6px 12px;">⬇ Download PNG</button>
+                  <button type="button" ${selectedMatches.length === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadSvg()" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">⬇ SVG</button>
                 </div>
               </div>
               <div id="rc-admin-live-preview" style="background:#040812;border:1px solid rgba(148,163,184,0.2);border-radius:12px;padding:10px;display:flex;justify-content:center;align-items:center;overflow:hidden;">
@@ -2439,7 +2797,7 @@
     ]);
   }
 
-  async function adminLoadDate(isoDate, mountContainer) {
+  async function adminLoadDate(isoDate, mountContainer, forceRefresh = false) {
     if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return;
     const seq = ++adminFetchSeq;
     adminState.selectedDate = isoDate;
@@ -2447,7 +2805,10 @@
     adminState.captionManuallyEdited = false;
     renderAdminStudioDom(mountContainer);
 
-    const batch = await fetchResultsForDate(isoDate);
+    const batch = await fetchResultsForDate(isoDate, {
+      timezone: adminState.timezone,
+      forceRefresh: !!forceRefresh
+    });
     if (seq !== adminFetchSeq) return;
     adminState.lastVerification = batch;
     const comps = Array.from(new Set(batch.verifiedCompleted.map(m => m.competition)));
@@ -2457,6 +2818,12 @@
     adminState.matchOrderByComp = {};
     adminState.loadingFixtures = false;
     renderAdminStudioDom(mountContainer);
+  }
+
+  function adminSetTimezone(tz) {
+    adminState.timezone = tz || 'UTC';
+    const activeDate = adminState.selectedDate || getRelativeIsoDate(0, adminState.timezone);
+    return adminLoadDate(activeDate, null, true);
   }
 
   async function adminRefreshPublisherState(mountContainer) {
@@ -2855,6 +3222,9 @@
     TIMEZONE_OPTIONS,
 
     // Verification Engine
+    normalizeMatchStatusCode,
+    formatDateInTimezone,
+    classifyPipelineDiagnosticState,
     normalizeRawFixture,
     resolveCompetitionMeta,
     verifyMatchResult,
@@ -2881,6 +3251,7 @@
     // Admin Studio
     renderAdminResultsGraphicsStudio,
     adminLoadDate,
+    adminSetTimezone,
     adminRefreshPublisherState,
     adminSelectAllCompleted,
     adminToggleCompetition,
