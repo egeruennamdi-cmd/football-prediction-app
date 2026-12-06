@@ -237,7 +237,12 @@
     },
     '/results': {
       viewId: 'view-results',
-      title: 'Historical Performance & Settled Results — DeepPredictBet',
+      title: 'Football Results Centre — DeepPredictBet',
+      navKey: 'results'
+    },
+    '/results-centre': {
+      viewId: 'view-results',
+      title: 'Football Results Centre — DeepPredictBet',
       navKey: 'results'
     },
     '/watchlist': {
@@ -545,6 +550,8 @@
 
     // 1. PUBLIC ROUTES ALLOWLIST
     const PUBLIC_ROUTES = [
+      '/results',
+      '/results-centre',
       '/contact',
       '/support',
       '/help',

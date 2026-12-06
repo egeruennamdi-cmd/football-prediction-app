@@ -12,8 +12,11 @@ export async function onRequest(context) {
   const url = new URL(context.request.url);
   const live = url.searchParams.get('live');
   const fixtureId = url.searchParams.get('id') || url.searchParams.get('fixture');
+  const dateParam = (url.searchParams.get('date') || '').trim();
+  const timezoneParam = (url.searchParams.get('timezone') || '').trim();
+  const isValidDateParam = /^\d{4}-\d{2}-\d{2}$/.test(dateParam);
   const country = (url.searchParams.get('country') || '').toLowerCase().trim();
-  const league = url.searchParams.get('league') || (live || fixtureId ? '' : (!country || country === 'england' ? '39' : ''));
+  const league = url.searchParams.get('league') || (live || fixtureId || isValidDateParam ? '' : (!country || country === 'england' ? '39' : ''));
   const next = url.searchParams.get('next') || '15';
 
   const cacheKey = new Request(url.toString());
@@ -51,6 +54,22 @@ export async function onRequest(context) {
           fixtures = jsonLive.response;
         }
       }
+    } else if (isValidDateParam) {
+      // Fetch verified multi-competition fixtures/results for a specific date (YYYY-MM-DD)
+      let apiUrl = `${API_HOST}/fixtures?date=${encodeURIComponent(dateParam)}`;
+      if (league) {
+        apiUrl += `&league=${encodeURIComponent(league)}`;
+      }
+      if (timezoneParam && /^[A-Za-z0-9_\/+\-]+$/.test(timezoneParam)) {
+        apiUrl += `&timezone=${encodeURIComponent(timezoneParam)}`;
+      }
+      const resDate = await fetch(apiUrl, { headers });
+      if (resDate.ok) {
+        const jsonDate = await resDate.json();
+        if (Array.isArray(jsonDate.response)) {
+          fixtures = jsonDate.response;
+        }
+      }
     } else if (league) {
       // Fetch upcoming and recent fixtures for the specified league
       const [resNext, resLast] = await Promise.allSettled([
@@ -77,13 +96,17 @@ export async function onRequest(context) {
     const payload = {
       success: true,
       league: league || 'all',
+      date: isValidDateParam ? dateParam : undefined,
       live: !!live,
+      fetchedAt: new Date().toISOString(),
       count: fixtures.length,
       response: fixtures
     };
 
+    const todayIso = new Date().toISOString().slice(0, 10);
     const isLiveFixture = (live === 'all' || live === 'true') || (fixtures[0] && ['1H','HT','2H','ET','BT','P','LIVE'].includes(fixtures[0].fixture?.status?.short));
-    const ttl = isLiveFixture ? 30 : 300; // 30s cache for live/in-play, 5m for fixtures
+    const isHistoricalDate = isValidDateParam && dateParam < todayIso;
+    const ttl = isLiveFixture ? 30 : (isValidDateParam && !isHistoricalDate ? 60 : (isHistoricalDate ? 600 : 300));
     const response = new Response(JSON.stringify(payload), {
       status: 200,
       headers: {

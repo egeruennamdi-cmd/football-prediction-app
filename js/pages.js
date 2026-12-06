@@ -964,10 +964,17 @@
     }, 500);
   }
 
-  // 8. Dedicated Settled Results & Performance Ledger (/results)
+  // 8. Dedicated Football Results Centre & Performance Ledger (/results, /results-centre)
   function renderResultsPage(filter = 'all') {
     const container = document.getElementById('view-results');
     if (!container) return;
+
+    // Delegate to the upgraded public Football Results Centre when loaded,
+    // preserving 100% compatibility with PredictionSettlementLedger contracts.
+    if (typeof window !== 'undefined' && window.FootballResultsCentreEngine && typeof window.FootballResultsCentreEngine.renderPublicResultsCentre === 'function') {
+      window.FootballResultsCentreEngine.renderPublicResultsCentre(filter);
+      return;
+    }
 
     const normFilter = String(filter || 'all').toUpperCase().trim();
     const ledgerApi = (typeof window !== 'undefined' && window.PredictionSettlementLedger)

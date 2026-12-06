@@ -23,7 +23,8 @@ export const SOCIAL_CONTENT_CATEGORIES = {
   BETTING_EDUCATION: 'BETTING_EDUCATION',
   PRODUCT_WALKTHROUGH: 'PRODUCT_WALKTHROUGH',
   VERIFIED_POST_MATCH_REVIEW: 'VERIFIED_POST_MATCH_REVIEW',
-  LIVE_MATCH_UPDATE: 'LIVE_MATCH_UPDATE'
+  LIVE_MATCH_UPDATE: 'LIVE_MATCH_UPDATE',
+  RESULTS_GRAPHIC: 'RESULTS_GRAPHIC'
 };
 
 // AUTHORITATIVE LIFECYCLE STATES
@@ -255,6 +256,25 @@ export function validateSocialContentFacts(item, nowEpoch = Date.now()) {
     ];
     if (eventType && !validEventTypes.includes(eventType)) {
       warnings.push(`Unrecognized eventType "${eventType}".`);
+    }
+  }
+
+  // 4c. Automated Football Results Graphic validation (strictly verified completed scores)
+  if (item.category === SOCIAL_CONTENT_CATEGORIES.RESULTS_GRAPHIC) {
+    const lineage = item.sourceLineage || {};
+    const verifiedMatches = Array.isArray(lineage.verifiedMatches) ? lineage.verifiedMatches : [];
+    if (verifiedMatches.length === 0) {
+      errors.push('Factual Error: Results graphic requires at least one verified completed match.');
+    } else {
+      const completedStatuses = ['FT', 'AET', 'PEN'];
+      const invalidMatch = verifiedMatches.find(m =>
+        !m || !m.matchId || !m.homeTeam || !m.awayTeam || !m.competition ||
+        !Number.isInteger(Number(m.homeScore)) || !Number.isInteger(Number(m.awayScore)) ||
+        !completedStatuses.includes(String(m.status || '').toUpperCase())
+      );
+      if (invalidMatch) {
+        errors.push('Factual Error: Results graphic contains an unverified or non-completed fixture.');
+      }
     }
   }
 

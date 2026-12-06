@@ -2594,6 +2594,13 @@
   };
   window.scrollToSocialPublisher = window.scrollToTelegramPublisher;
 
+  window.scrollToResultsGraphicsGenerator = function () {
+    const el = document.getElementById('results-graphics-generator-section') || document.getElementById('founder-results-graphics-studio-container');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   window.quickFounderLogin = function () {
     if (isFounderAuthenticated()) {
       renderFounderDashboard();
@@ -2979,6 +2986,11 @@
               </div>
 
               <!-- Action Buttons -->
+              <button type="button" id="founder-results-graphics-btn" onclick="window.scrollToResultsGraphicsGenerator && window.scrollToResultsGraphicsGenerator()" class="btn btn-secondary"
+                style="font-size: 0.78rem; padding: 8px 16px; font-weight: 800; display: flex; align-items: center; gap: 6px; background: rgba(16,185,129,0.18); border: 1.5px solid rgba(16,185,129,0.55); color: #34d399; border-radius: 20px; cursor: pointer; box-shadow: 0 2px 12px rgba(16,185,129,0.22); transition: all 0.2s ease;"
+                title="Automated Football Results Graphics Generator & Multi-Channel Publisher">
+                <span style="font-size: 0.9rem;">🎨</span> <span>Results Graphics Generator</span>
+              </button>
               <button type="button" id="founder-tg-publisher-btn" onclick="window.scrollToTelegramPublisher ? window.scrollToTelegramPublisher() : (window.TelegramPublisher && window.TelegramPublisher.openModal())" class="btn btn-secondary founder-tg-publisher-btn"
                 style="font-size: 0.78rem; padding: 8px 16px; font-weight: 800; display: flex; align-items: center; gap: 6px; background: rgba(56,189,248,0.18); border: 1.5px solid rgba(56,189,248,0.55); color: #38bdf8; border-radius: 20px; cursor: pointer; box-shadow: 0 2px 12px rgba(56,189,248,0.25); transition: all 0.2s ease;"
                 title="Social Media & Telegram Command Center: Multi-network intelligence, calendar, studio & automation">
@@ -3816,6 +3828,33 @@
         </div>
         <div id="founder-telegram-publisher-container"></div>
 
+        <!-- SECTION 15: 🎨 AUTOMATED FOOTBALL RESULTS GRAPHICS GENERATOR -->
+        <div id="results-graphics-generator-section" style="margin-top: 36px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(135deg, rgba(15,23,42,0.95) 0%, rgba(6,95,70,0.26) 100%); border: 1.5px solid rgba(16,185,129,0.45); border-radius: 16px; padding: 18px 22px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);">
+          <div>
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span style="font-size: 1.8rem; background: rgba(16,185,129,0.16); border: 1.5px solid rgba(16,185,129,0.45); border-radius: 12px; padding: 6px 12px;">🎨</span>
+              <div>
+                <h3 style="font-family: var(--font-display); font-size: 1.25rem; font-weight: 900; color: #ffffff; margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  RESULTS GRAPHICS GENERATOR
+                  <span style="background: rgba(16,185,129,0.2); color: #34d399; font-size: 0.68rem; font-weight: 800; padding: 3px 8px; border-radius: 20px; border: 1px solid rgba(16,185,129,0.45);">VERIFIED SCORES STUDIO</span>
+                </h3>
+                <div style="font-size: 0.78rem; color: #94a3b8; margin-top: 3px;">
+                  7 Branded Templates &bull; Portrait / Vertical / Square / Landscape Exports &bull; Omni-Channel Manual, Scheduled &amp; Guarded Auto Publishing
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a href="/results" onclick="if(typeof window.navigateTo==='function'){window.navigateTo('/results');return false;}" class="btn btn-secondary" style="font-size: 0.75rem; padding: 7px 14px; font-weight: 700; text-decoration: none; border-radius: 8px;">
+              ⚽ Open Public Results Centre
+            </a>
+            <button type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="btn btn-secondary" style="font-size: 0.75rem; padding: 7px 14px; font-weight: 700; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #cbd5e1; border-radius: 8px; cursor: pointer;">
+              ↑ Back to Founder Overview
+            </button>
+          </div>
+        </div>
+        <div id="founder-results-graphics-studio-container"></div>
+
       </div>
     `;
 
@@ -3827,6 +3866,11 @@
     // Immediately render Telegram Publisher in Founder Console
     if (window.TelegramPublisher && typeof window.TelegramPublisher.render === 'function') {
       window.TelegramPublisher.render(document.getElementById('founder-telegram-publisher-container'));
+    }
+
+    // Immediately render Automated Results Graphics Generator Studio in Founder Console
+    if (window.FootballResultsCentreEngine && typeof window.FootballResultsCentreEngine.renderAdminResultsGraphicsStudio === 'function') {
+      window.FootballResultsCentreEngine.renderAdminResultsGraphicsStudio(document.getElementById('founder-results-graphics-studio-container'));
     }
 
     if (window.location.hash && (window.location.hash.toLowerCase().includes('publisher') || window.location.hash.toLowerCase().includes('social'))) {
