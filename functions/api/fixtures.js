@@ -318,15 +318,28 @@ async function fetchApiSportsPaginated(baseUrl, headers) {
 }
 
 /**
+ * Determines which single YYYYMMDD date(s) to query from ESPN (note: ESPN returns empty
+ * on hyphenated ranges for current soccer seasons, so single-date queries are required).
+ * Keeps total Worker subrequests safely below Cloudflare's 50-subrequest limit.
+ */
+function buildEspnQueryDates(dateParam, targetTz) {
+  const primary = dateParam.replace(/-/g, '');
+  if (!targetTz || targetTz === 'UTC' || targetTz === 'GMT' || targetTz === 'Europe/London') {
+    return [primary];
+  }
+  // For non-UTC timezones, also query the adjacent single day so midnight-crossing fixtures are captured accurately
+  const isWestOfUtc = /America\/|Pacific\/|Atlantic\//i.test(targetTz);
+  const adjacent = shiftIsoDate(dateParam, isWestOfUtc ? 1 : -1).replace(/-/g, '');
+  return [primary, adjacent];
+}
+
+/**
  * Fetches verified official results from ESPN Scoreboard API across configured competitions
- * for an exact YYYY-MM-DD date in the requested timezone (queries ±1 day window to eliminate
- * ESPN ET-vs-UTC boundary loss, then filters strictly to requestedDate in requestedTimezone).
+ * for an exact YYYY-MM-DD date in the requested timezone.
  */
 async function fetchEspnFixturesForDate(dateParam, timezoneParam, leagueFilterId = '') {
-  const prevCompact = shiftIsoDate(dateParam, -1).replace(/-/g, '');
-  const nextCompact = shiftIsoDate(dateParam, 1).replace(/-/g, '');
-  const dateRange = `${prevCompact}-${nextCompact}`;
   const targetTz = (timezoneParam && timezoneParam !== 'local') ? timezoneParam : 'UTC';
+  const queryDates = buildEspnQueryDates(dateParam, targetTz);
 
   const targetLeagues = leagueFilterId
     ? VERIFIED_SECONDARY_LEAGUES.filter(l => String(l.id) === String(leagueFilterId))
@@ -334,11 +347,18 @@ async function fetchEspnFixturesForDate(dateParam, timezoneParam, leagueFilterId
 
   const leaguesToQuery = targetLeagues.length > 0 ? targetLeagues : VERIFIED_SECONDARY_LEAGUES;
 
-  const settled = await Promise.allSettled(leaguesToQuery.map(async (lg) => {
+  const tasks = [];
+  for (const lg of leaguesToQuery) {
+    for (const qDate of queryDates) {
+      tasks.push({ lg, qDate });
+    }
+  }
+
+  const settled = await Promise.allSettled(tasks.map(async ({ lg, qDate }) => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 6500) : null;
     try {
-      const res = await fetch(`${ESPN_BASE}/${lg.slug}/scoreboard?dates=${dateRange}`, {
+      const res = await fetch(`${ESPN_BASE}/${lg.slug}/scoreboard?dates=${qDate}`, {
         headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' },
         signal: controller ? controller.signal : undefined
       });
@@ -385,26 +405,38 @@ async function fetchEspnFixturesForDate(dateParam, timezoneParam, leagueFilterId
 }
 
 /**
- * Fetches recent & upcoming league fixtures from ESPN when API-Sports rejects edge IPs.
+ * Fetches recent & current league fixtures from ESPN when API-Sports rejects edge IPs.
  */
 async function fetchEspnFixturesForLeague(leagueId) {
   const lg = VERIFIED_SECONDARY_LEAGUES.find(l => String(l.id) === String(leagueId));
   if (!lg) return [];
   const todayIso = new Date().toISOString().slice(0, 10);
-  const startCompact = shiftIsoDate(todayIso, -10).replace(/-/g, '');
-  const endCompact = shiftIsoDate(todayIso, 14).replace(/-/g, '');
-  try {
-    const res = await fetch(`${ESPN_BASE}/${lg.slug}/scoreboard?dates=${startCompact}-${endCompact}`, {
-      headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' }
-    });
-    if (!res.ok) return [];
-    const json = await res.json();
-    const leagueMeta = Array.isArray(json.leagues) ? json.leagues[0] : {};
-    const events = Array.isArray(json.events) ? json.events : [];
-    return events.map(ev => convertEspnEventToCanonicalFixture(ev, lg, leagueMeta)).filter(Boolean);
-  } catch (e) {
-    return [];
-  }
+  const datesToQuery = [
+    '', // Default current matchweek scoreboard
+    todayIso.replace(/-/g, ''),
+    shiftIsoDate(todayIso, -1).replace(/-/g, ''),
+    shiftIsoDate(todayIso, 1).replace(/-/g, '')
+  ];
+  const dedup = new Map();
+  await Promise.allSettled(datesToQuery.map(async (qDate) => {
+    try {
+      const url = qDate ? `${ESPN_BASE}/${lg.slug}/scoreboard?dates=${qDate}` : `${ESPN_BASE}/${lg.slug}/scoreboard`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' }
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      const leagueMeta = Array.isArray(json.leagues) ? json.leagues[0] : {};
+      const events = Array.isArray(json.events) ? json.events : [];
+      for (const ev of events) {
+        const fx = convertEspnEventToCanonicalFixture(ev, lg, leagueMeta);
+        if (fx && !dedup.has(String(fx.fixture.id))) {
+          dedup.set(String(fx.fixture.id), fx);
+        }
+      }
+    } catch (e) {}
+  }));
+  return Array.from(dedup.values());
 }
 
 export async function onRequest(context) {
