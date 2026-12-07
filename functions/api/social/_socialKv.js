@@ -24,7 +24,8 @@ export const SOCIAL_CONTENT_CATEGORIES = {
   PRODUCT_WALKTHROUGH: 'PRODUCT_WALKTHROUGH',
   VERIFIED_POST_MATCH_REVIEW: 'VERIFIED_POST_MATCH_REVIEW',
   LIVE_MATCH_UPDATE: 'LIVE_MATCH_UPDATE',
-  RESULTS_GRAPHIC: 'RESULTS_GRAPHIC'
+  RESULTS_GRAPHIC: 'RESULTS_GRAPHIC',
+  LEAGUE_FIXTURES_GRAPHIC: 'LEAGUE_FIXTURES_GRAPHIC'
 };
 
 // AUTHORITATIVE LIFECYCLE STATES
@@ -274,6 +275,24 @@ export function validateSocialContentFacts(item, nowEpoch = Date.now()) {
       );
       if (invalidMatch) {
         errors.push('Factual Error: Results graphic contains an unverified or non-completed fixture.');
+      }
+    }
+  }
+
+  // 4d. Automated League Fixtures Graphic validation (strictly verified scheduled upcoming fixtures)
+  if (item.category === SOCIAL_CONTENT_CATEGORIES.LEAGUE_FIXTURES_GRAPHIC) {
+    const lineage = item.sourceLineage || {};
+    const verifiedFixtures = Array.isArray(lineage.verifiedFixtures) ? lineage.verifiedFixtures : [];
+    if (verifiedFixtures.length === 0) {
+      errors.push('Factual Error: League fixtures graphic requires at least one verified scheduled fixture.');
+    } else {
+      const scheduledStatuses = ['NS', 'TBD'];
+      const invalidFixture = verifiedFixtures.find(f =>
+        !f || !f.fixtureId || !f.homeTeam || !f.awayTeam || !f.competition || !f.kickoffAt ||
+        !scheduledStatuses.includes(String(f.status || '').toUpperCase())
+      );
+      if (invalidFixture) {
+        errors.push('Factual Error: League fixtures graphic contains a non-scheduled, postponed, cancelled, or malformed fixture.');
       }
     }
   }

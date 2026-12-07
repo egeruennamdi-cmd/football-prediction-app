@@ -134,7 +134,7 @@
 
   // Persistent UI state (preserves scroll position and user selections)
   const publicState = {
-    activeTab: 'match-results', // 'match-results' | 'our-predictions'
+    activeTab: 'match-results', // 'match-results' | 'upcoming-fixtures' | 'our-predictions'
     selectedDate: null,         // YYYY-MM-DD
     datePreset: 'today',        // 'today' | 'yesterday' | 'custom'
     selectedCompetition: 'ALL',
@@ -149,6 +149,7 @@
   };
 
   const adminState = {
+    studioMode: 'COMPLETED_RESULTS', // 'COMPLETED_RESULTS' | 'LEAGUE_FIXTURES'
     selectedDate: null,
     timezone: 'UTC',
     selectedCompetitions: new Set(),
@@ -2198,6 +2199,12 @@
               style="font-size:0.82rem;padding:9px 18px;border-radius:10px;font-weight:800;">
               ⚽ Verified Match Results
             </button>
+            <button type="button" data-rc-tab="upcoming-fixtures"
+              onclick="window.FootballResultsCentreEngine.setPublicTab('upcoming-fixtures')"
+              class="btn ${publicState.activeTab === 'upcoming-fixtures' ? 'btn-primary' : 'btn-secondary'}"
+              style="font-size:0.82rem;padding:9px 18px;border-radius:10px;font-weight:800;">
+              📅 Upcoming League Fixtures
+            </button>
             <button type="button" data-rc-tab="our-predictions"
               onclick="window.FootballResultsCentreEngine.setPublicTab('our-predictions')"
               class="btn ${publicState.activeTab === 'our-predictions' ? 'btn-primary' : 'btn-secondary'}"
@@ -2209,6 +2216,13 @@
           <!-- Verified Match Results Board -->
           <div style="display:${publicState.activeTab === 'match-results' ? 'block' : 'none'};">
             ${buildMatchResultsBoardHtml()}
+          </div>
+
+          <!-- Upcoming League Fixtures Board (Connected to LeagueFixturesGraphics) -->
+          <div style="display:${publicState.activeTab === 'upcoming-fixtures' ? 'block' : 'none'};">
+            ${(root.LeagueFixturesGraphics && typeof root.LeagueFixturesGraphics.buildPublicUpcomingFixturesHtml === 'function')
+              ? root.LeagueFixturesGraphics.buildPublicUpcomingFixturesHtml()
+              : '<div class="glass-card" style="padding:24px;text-align:center;color:#94a3b8;border-radius:14px;">Upcoming competition fixtures module initializing...</div>'}
           </div>
 
           <!-- Results of Our Predictions (Always rendered in DOM for transparency & ledger accessibility) -->
@@ -2293,8 +2307,20 @@
   }
 
   function setPublicTab(tab) {
-    publicState.activeTab = tab === 'our-predictions' ? 'our-predictions' : 'match-results';
+    if (tab === 'our-predictions') publicState.activeTab = 'our-predictions';
+    else if (tab === 'upcoming-fixtures') publicState.activeTab = 'upcoming-fixtures';
+    else publicState.activeTab = 'match-results';
+
     renderPublicResultsCentreDom();
+
+    if (publicState.activeTab === 'upcoming-fixtures' && root.LeagueFixturesGraphics && typeof root.LeagueFixturesGraphics.initAdminFixturesMode === 'function') {
+      const fState = typeof root.LeagueFixturesGraphics.getState === 'function' ? root.LeagueFixturesGraphics.getState() : null;
+      if (!fState || (!fState.lastVerification && !fState.loadingFixtures)) {
+        Promise.resolve(root.LeagueFixturesGraphics.initAdminFixturesMode()).then(() => {
+          renderPublicResultsCentreDom();
+        }).catch(() => {});
+      }
+    }
   }
 
   function setPredictionRange(days) {
@@ -2348,6 +2374,52 @@
     }
 
     return rendered;
+  }
+
+  function buildSharedQueueAndLogsHtml(pubState) {
+    return `
+            <!-- 6. Scheduled Queue & Publish Logs (with Retry Failed Handling) -->
+            <div style="background:rgba(15,23,42,0.85);border:1px solid rgba(148,163,184,0.2);border-radius:14px;padding:16px;">
+              <h4 style="margin:0 0 10px 0;color:#e2e8f0;font-size:0.82rem;font-weight:900;text-transform:uppercase;letter-spacing:0.6px;">
+                6. Scheduled Queue (${(pubState.scheduledQueue || []).filter(q => q.status === 'SCHEDULED').length}) &amp; Publish Logs (${(pubState.publishLogs || []).length})
+              </h4>
+
+              ${(pubState.scheduledQueue || []).filter(q => q.status === 'SCHEDULED' || q.status === 'RETRY_PENDING').length > 0 ? `
+                <div style="margin-bottom:12px;">
+                  <div style="font-size:0.72rem;color:#93c5fd;font-weight:800;margin-bottom:6px;">Scheduled Publications</div>
+                  ${(pubState.scheduledQueue || []).filter(q => q.status === 'SCHEDULED' || q.status === 'RETRY_PENDING').slice(0, 5).map(q => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.2);margin-bottom:6px;font-size:0.74rem;">
+                      <div>
+                        <strong style="color:#ffffff;">${escapeHtml(q.headline)}</strong> <span style="font-size:0.64rem;color:#7dd3fc;">[${escapeHtml(q.graphicType || 'RESULTS')}]</span> · <span style="color:#93c5fd;">${escapeHtml(q.scheduledAt)}</span>
+                        <div style="font-size:0.68rem;color:#94a3b8;">Channels: ${escapeHtml((q.channels || []).join(', '))} · Status: ${escapeHtml(q.status)}</div>
+                      </div>
+                      <button type="button" onclick="window.FootballResultsCentreEngine.adminCancelScheduled('${escapeHtml(q.scheduleId)}')" style="background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.4);color:#fca5a5;padding:4px 8px;border-radius:6px;font-size:0.68rem;font-weight:700;cursor:pointer;">Cancel</button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${(pubState.publishLogs || []).length === 0 ? `
+                <div style="font-size:0.76rem;color:#64748b;text-align:center;padding:12px;">No graphics published yet.</div>
+              ` : `
+                <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;">
+                  ${(pubState.publishLogs || []).slice(0, 10).map(log => {
+                    const hasFailed = Object.values(log.channelResults || {}).some(r => r && (r.status === 'FAILED' || r.status === 'UNCERTAIN'));
+                    const itemLabel = log.graphicType === 'LEAGUE_FIXTURES' ? `${log.matchCount} fixtures` : `${log.matchCount} matches`;
+                    return `
+                      <div style="padding:8px 10px;border-radius:8px;background:rgba(9,15,30,0.8);border:1px solid rgba(148,163,184,0.16);font-size:0.74rem;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                        <div>
+                          <div style="color:#ffffff;font-weight:800;">${escapeHtml(log.headline)} <span style="color:#7dd3fc;font-size:0.64rem;">[${escapeHtml(log.graphicType || 'RESULTS')}]</span> <span style="color:#34d399;font-size:0.68rem;">[${escapeHtml(log.overallStatus)}]</span></div>
+                          <div style="color:#94a3b8;font-size:0.68rem;">${escapeHtml(log.mode)} · ${itemLabel} · ${(log.channels || []).join(', ')} · ${escapeHtml(String(log.createdAt || '').slice(0, 16).replace('T', ' '))}</div>
+                        </div>
+                        ${hasFailed ? `<button type="button" onclick="window.FootballResultsCentreEngine.adminRetryFailed('${escapeHtml(log.id)}')" style="background:rgba(245,158,11,0.18);border:1px solid rgba(245,158,11,0.5);color:#fcd34d;padding:4px 10px;border-radius:6px;font-size:0.68rem;font-weight:800;cursor:pointer;">↻ Retry Failed</button>` : ''}
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </div>
+    `;
   }
 
   function renderAdminStudioDom(mountContainer) {
@@ -2408,24 +2480,70 @@
       </div>
     ` : '';
 
-    container.innerHTML = `
-      <div id="admin-results-graphics-studio" style="background:rgba(10,17,34,0.92);border:1.5px solid rgba(16,185,129,0.35);border-radius:18px;padding:22px;box-shadow:0 12px 36px rgba(0,0,0,0.45);">
-        ${statusBannerHtml}
+    const isFixturesMode = adminState.studioMode === 'LEAGUE_FIXTURES';
 
-        <!-- Emergency Stop Alert Banner -->
-        ${autoCfg.emergencyStop ? `
-          <div style="margin-bottom:18px;padding:14px 18px;border-radius:12px;background:rgba(239,68,68,0.2);border:1.5px solid #ef4444;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-            <div>
-              <div style="color:#fecaca;font-weight:900;font-size:0.9rem;">🛑 GLOBAL EMERGENCY STOP ACTIVE</div>
-              <div style="color:#fca5a5;font-size:0.76rem;">Automatic and scheduled results publishing are halted until explicitly cleared by an administrator.</div>
-            </div>
-            <button type="button" onclick="window.FootballResultsCentreEngine.adminClearEmergencyStop()" style="background:#ef4444;color:#ffffff;border:none;padding:7px 14px;border-radius:8px;font-weight:800;font-size:0.76rem;cursor:pointer;">
-              Clear Emergency Stop
-            </button>
+    const modeSwitcherHtml = `
+      <div id="rc-admin-studio-mode-switcher" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid rgba(255,255,255,0.1);">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button type="button" id="rc-studio-mode-results" data-studio-mode="COMPLETED_RESULTS"
+            onclick="window.FootballResultsCentreEngine.adminSetStudioMode('COMPLETED_RESULTS')"
+            class="btn ${!isFixturesMode ? 'btn-primary' : 'btn-secondary'}"
+            style="font-size:0.8rem;padding:9px 16px;border-radius:10px;font-weight:900;letter-spacing:0.4px;">
+            🏁 Completed Results Graphics
+          </button>
+          <button type="button" id="rc-studio-mode-fixtures" data-studio-mode="LEAGUE_FIXTURES"
+            onclick="window.FootballResultsCentreEngine.adminSetStudioMode('LEAGUE_FIXTURES')"
+            class="btn ${isFixturesMode ? 'btn-primary' : 'btn-secondary'}"
+            style="font-size:0.8rem;padding:9px 16px;border-radius:10px;font-weight:900;letter-spacing:0.4px;">
+            📅 League Fixtures Graphics
+          </button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" onclick="window.FootballResultsCentreEngine.adminRefreshPublisherState()" class="btn btn-secondary" style="font-size:0.74rem;padding:7px 12px;">
+            🔄 Sync Channel Health
+          </button>
+          <button type="button" id="rc-admin-emergency-stop-btn" onclick="window.FootballResultsCentreEngine.adminTriggerEmergencyStop()"
+            style="background:rgba(239,68,68,0.18);border:1.5px solid rgba(239,68,68,0.65);color:#fca5a5;font-weight:900;font-size:0.74rem;padding:7px 14px;border-radius:8px;cursor:pointer;">
+            🛑 EMERGENCY STOP
+          </button>
+        </div>
+      </div>
+    `;
+
+    const emergencyBannerHtml = autoCfg.emergencyStop ? `
+      <div style="margin-bottom:18px;padding:14px 18px;border-radius:12px;background:rgba(239,68,68,0.2);border:1.5px solid #ef4444;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <div style="color:#fecaca;font-weight:900;font-size:0.9rem;">🛑 GLOBAL EMERGENCY STOP ACTIVE</div>
+          <div style="color:#fca5a5;font-size:0.76rem;">Automatic and scheduled publishing are halted until explicitly cleared by an administrator.</div>
+        </div>
+        <button type="button" onclick="window.FootballResultsCentreEngine.adminClearEmergencyStop()" style="background:#ef4444;color:#ffffff;border:none;padding:7px 14px;border-radius:8px;font-weight:800;font-size:0.76rem;cursor:pointer;">
+          Clear Emergency Stop
+        </button>
+      </div>
+    ` : '';
+
+    if (isFixturesMode && root.LeagueFixturesGraphics && typeof root.LeagueFixturesGraphics.renderAdminLeagueFixturesInnerHtml === 'function') {
+      container.innerHTML = `
+        <div id="admin-results-graphics-studio" data-active-mode="LEAGUE_FIXTURES" style="background:rgba(10,17,34,0.92);border:1.5px solid rgba(56,189,248,0.4);border-radius:18px;padding:22px;box-shadow:0 12px 36px rgba(0,0,0,0.45);">
+          ${modeSwitcherHtml}
+          ${statusBannerHtml}
+          ${emergencyBannerHtml}
+          ${root.LeagueFixturesGraphics.renderAdminLeagueFixturesInnerHtml(pubState)}
+          <div style="margin-top:18px;">
+            ${buildSharedQueueAndLogsHtml(pubState)}
           </div>
-        ` : ''}
+        </div>
+      `;
+      return;
+    }
 
-        <!-- Top Control Row: Date, Timezone, Quick Selectors & Global Emergency Stop -->
+    container.innerHTML = `
+      <div id="admin-results-graphics-studio" data-active-mode="COMPLETED_RESULTS" style="background:rgba(10,17,34,0.92);border:1.5px solid rgba(16,185,129,0.35);border-radius:18px;padding:22px;box-shadow:0 12px 36px rgba(0,0,0,0.45);">
+        ${modeSwitcherHtml}
+        ${statusBannerHtml}
+        ${emergencyBannerHtml}
+
+        <!-- Top Control Row: Date, Timezone & Quick Selectors -->
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid rgba(255,255,255,0.08);">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
             <label style="display:inline-flex;align-items:center;gap:6px;background:rgba(15,23,42,0.9);border:1px solid rgba(148,163,184,0.3);padding:6px 12px;border-radius:10px;font-size:0.78rem;color:#e2e8f0;font-weight:700;">
@@ -2443,16 +2561,6 @@
             <button type="button" onclick="window.FootballResultsCentreEngine.adminLoadDate('${escapeHtml(activeDate)}', null, true)" class="btn btn-secondary" style="font-size:0.74rem;padding:7px 12px;">🔄 Reload Scores</button>
             <button type="button" id="rc-admin-select-all-btn" onclick="window.FootballResultsCentreEngine.adminSelectAllCompleted()" class="btn btn-primary" style="font-size:0.74rem;padding:7px 12px;">
               ✓ Select All Completed (${allVerified.length})
-            </button>
-          </div>
-
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button type="button" onclick="window.FootballResultsCentreEngine.adminRefreshPublisherState()" class="btn btn-secondary" style="font-size:0.74rem;padding:7px 12px;">
-              🔄 Sync Channel Health
-            </button>
-            <button type="button" id="rc-admin-emergency-stop-btn" onclick="window.FootballResultsCentreEngine.adminTriggerEmergencyStop()"
-              style="background:rgba(239,68,68,0.18);border:1.5px solid rgba(239,68,68,0.65);color:#fca5a5;font-weight:900;font-size:0.74rem;padding:7px 14px;border-radius:8px;cursor:pointer;">
-              🛑 EMERGENCY STOP
             </button>
           </div>
         </div>
@@ -2727,50 +2835,19 @@
               </div>
             </div>
 
-            <!-- 6. Scheduled Queue & Publish Logs (with Retry Failed Handling) -->
-            <div style="background:rgba(15,23,42,0.85);border:1px solid rgba(148,163,184,0.2);border-radius:14px;padding:16px;">
-              <h4 style="margin:0 0 10px 0;color:#e2e8f0;font-size:0.82rem;font-weight:900;text-transform:uppercase;letter-spacing:0.6px;">
-                6. Scheduled Queue (${(pubState.scheduledQueue || []).filter(q => q.status === 'SCHEDULED').length}) &amp; Publish Logs (${(pubState.publishLogs || []).length})
-              </h4>
-
-              ${(pubState.scheduledQueue || []).filter(q => q.status === 'SCHEDULED' || q.status === 'RETRY_PENDING').length > 0 ? `
-                <div style="margin-bottom:12px;">
-                  <div style="font-size:0.72rem;color:#93c5fd;font-weight:800;margin-bottom:6px;">Scheduled Publications</div>
-                  ${(pubState.scheduledQueue || []).filter(q => q.status === 'SCHEDULED' || q.status === 'RETRY_PENDING').slice(0, 5).map(q => `
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.2);margin-bottom:6px;font-size:0.74rem;">
-                      <div>
-                        <strong style="color:#ffffff;">${escapeHtml(q.headline)}</strong> · <span style="color:#93c5fd;">${escapeHtml(q.scheduledAt)}</span>
-                        <div style="font-size:0.68rem;color:#94a3b8;">Channels: ${escapeHtml((q.channels || []).join(', '))} · Status: ${escapeHtml(q.status)}</div>
-                      </div>
-                      <button type="button" onclick="window.FootballResultsCentreEngine.adminCancelScheduled('${escapeHtml(q.scheduleId)}')" style="background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.4);color:#fca5a5;padding:4px 8px;border-radius:6px;font-size:0.68rem;font-weight:700;cursor:pointer;">Cancel</button>
-                    </div>
-                  `).join('')}
-                </div>
-              ` : ''}
-
-              ${(pubState.publishLogs || []).length === 0 ? `
-                <div style="font-size:0.76rem;color:#64748b;text-align:center;padding:12px;">No results graphics published yet.</div>
-              ` : `
-                <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;">
-                  ${(pubState.publishLogs || []).slice(0, 10).map(log => {
-                    const hasFailed = Object.values(log.channelResults || {}).some(r => r && (r.status === 'FAILED' || r.status === 'UNCERTAIN'));
-                    return `
-                      <div style="padding:8px 10px;border-radius:8px;background:rgba(9,15,30,0.8);border:1px solid rgba(148,163,184,0.16);font-size:0.74rem;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                        <div>
-                          <div style="color:#ffffff;font-weight:800;">${escapeHtml(log.headline)} <span style="color:#34d399;font-size:0.68rem;">[${escapeHtml(log.overallStatus)}]</span></div>
-                          <div style="color:#94a3b8;font-size:0.68rem;">${escapeHtml(log.mode)} · ${log.matchCount} matches · ${(log.channels || []).join(', ')} · ${escapeHtml(String(log.createdAt || '').slice(0, 16).replace('T', ' '))}</div>
-                        </div>
-                        ${hasFailed ? `<button type="button" onclick="window.FootballResultsCentreEngine.adminRetryFailed('${escapeHtml(log.id)}')" style="background:rgba(245,158,11,0.18);border:1px solid rgba(245,158,11,0.5);color:#fcd34d;padding:4px 10px;border-radius:6px;font-size:0.68rem;font-weight:800;cursor:pointer;">↻ Retry Failed</button>` : ''}
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-              `}
-            </div>
+            ${buildSharedQueueAndLogsHtml(pubState)}
           </div>
         </div>
       </div>
     `;
+  }
+
+  function adminSetStudioMode(mode) {
+    adminState.studioMode = mode === 'LEAGUE_FIXTURES' ? 'LEAGUE_FIXTURES' : 'COMPLETED_RESULTS';
+    renderAdminStudioDom();
+    if (adminState.studioMode === 'LEAGUE_FIXTURES' && root.LeagueFixturesGraphics && typeof root.LeagueFixturesGraphics.initAdminFixturesMode === 'function') {
+      Promise.resolve(root.LeagueFixturesGraphics.initAdminFixturesMode()).catch(() => {});
+    }
   }
 
   async function renderAdminResultsGraphicsStudio(mountContainer, options = {}) {
@@ -3240,6 +3317,7 @@
 
     // Public Results Centre
     renderPublicResultsCentre,
+    renderPublicResultsCentreDom,
     selectPublicDate,
     setPublicCompetition,
     setPublicTimezone,
@@ -3250,6 +3328,8 @@
 
     // Admin Studio
     renderAdminResultsGraphicsStudio,
+    renderAdminStudioDom,
+    adminSetStudioMode,
     adminLoadDate,
     adminSetTimezone,
     adminRefreshPublisherState,

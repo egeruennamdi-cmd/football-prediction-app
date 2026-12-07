@@ -50,6 +50,7 @@ const KV_KEY_RESULTS_FINGERPRINTS = 'results_publisher_fingerprints';
 const KV_KEY_GRAPHICS_INDEX = 'results_graphics_recent_index';
 
 const COMPLETED_STATUS_CODES = ['FT', 'AET', 'PEN'];
+const SCHEDULED_STATUS_CODES = ['NS', 'TBD'];
 const NON_COMPLETED_STATUS_CODES = ['NS', 'TBD', '1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'PST', 'ABD', 'SUSP', 'CANC', 'INT', 'WO', 'AWD'];
 const MAX_SCHEDULE_RETRIES = 3;
 
@@ -78,13 +79,17 @@ export const DEFAULT_AUTOMATION_CONFIG = {
 /**
  * Computes deterministic SHA-256 hex digest for idempotent duplicate-post prevention
  */
-export async function computeGraphicIdempotencyHash({ date, template, orientation, matches, caption }) {
+export async function computeGraphicIdempotencyHash({ graphicType = 'RESULTS', date, template, orientation, matches, caption }) {
+  const isFixtures = String(graphicType || 'RESULTS').toUpperCase() === 'LEAGUE_FIXTURES';
   const canonicalMatches = (Array.isArray(matches) ? matches : [])
-    .map(m => `${m.matchId}|${m.homeScore}-${m.awayScore}|${String(m.status || '').toUpperCase()}`)
+    .map(m => isFixtures
+      ? `${m.fixtureId || m.matchId}|${m.kickoffAt || ''}|${String(m.status || '').toUpperCase()}`
+      : `${m.matchId}|${m.homeScore}-${m.awayScore}|${String(m.status || '').toUpperCase()}`)
     .sort()
     .join(';');
 
   const raw = [
+    String(graphicType || 'RESULTS').toUpperCase(),
     String(date || ''),
     String(template || 'multi_competition_daily'),
     String(orientation || 'portrait_4_5'),
@@ -183,6 +188,80 @@ export function verifyMatchesForPublication(matches = []) {
   if (rejected.length > 0) {
     errors.push(`${rejected.length} match(es) failed verification and cannot be published as Full-Time results.`);
   }
+
+  return {
+    valid: verified.length > 0 && rejected.length === 0,
+    verified,
+    rejected,
+    errors
+  };
+}
+
+/**
+ * Server-side Upcoming Fixtures Data Verification Engine (Section 7)
+ * Accepts ONLY verified scheduled fixtures (NS / TBD) with valid fixtureId, teams, competition & kickoffAt.
+ * Strictly rejects PST, CANC, ABD, SUSP, LIVE, FT/AET/PEN, duplicates, or malformed records.
+ */
+export function verifyFixturesForPublication(fixtures = []) {
+  const verified = [];
+  const rejected = [];
+  const seenIds = new Set();
+
+  if (!Array.isArray(fixtures) || fixtures.length === 0) {
+    return {
+      valid: false,
+      verified: [],
+      rejected: [{ reason: 'No upcoming fixtures supplied for publication.' }],
+      errors: ['At least one verified scheduled fixture is required.']
+    };
+  }
+
+  for (const f of fixtures) {
+    const reasons = [];
+    if (!f || typeof f !== 'object') {
+      rejected.push({ fixture: f, reasons: ['Malformed fixture entry'] });
+      continue;
+    }
+
+    const fixtureId = String(f.fixtureId || f.matchId || f.id || '').trim();
+    const homeTeam = String(f.homeTeam || f.home || '').trim();
+    const awayTeam = String(f.awayTeam || f.away || '').trim();
+    const competition = String(f.competition || f.league || '').trim();
+    const status = String(f.status || f.statusShort || '').trim().toUpperCase();
+    const kickoffAt = f.kickoffAt || f.date || '';
+
+    if (!fixtureId) reasons.push('Missing stable fixtureId');
+    if (fixtureId && seenIds.has(fixtureId)) reasons.push(`Duplicate fixtureId (${fixtureId})`);
+    if (!homeTeam) reasons.push('Missing homeTeam');
+    if (!awayTeam) reasons.push('Missing awayTeam');
+    if (!competition) reasons.push('Missing competition');
+    if (!kickoffAt || isNaN(Date.parse(kickoffAt))) reasons.push('Missing or invalid kickoffAt timestamp');
+    if (!SCHEDULED_STATUS_CODES.includes(status)) {
+      reasons.push(`Fixture status "${status || 'EMPTY'}" is not scheduled (only NS / TBD are eligible for Upcoming Fixtures graphics)`);
+    }
+
+    if (reasons.length > 0) {
+      rejected.push({ fixtureId: fixtureId || null, homeTeam, awayTeam, status, reasons });
+      continue;
+    }
+
+    seenIds.add(fixtureId);
+    verified.push({
+      fixtureId,
+      matchId: fixtureId,
+      homeTeam,
+      awayTeam,
+      competition,
+      status,
+      kickoffAt,
+      round: f.round || null,
+      venue: f.venue || null
+    });
+  }
+
+  const errors = [];
+  if (verified.length === 0) errors.push('Zero fixtures passed server-side Upcoming Schedule verification.');
+  if (rejected.length > 0) errors.push(`${rejected.length} fixture(s) failed verification and cannot be published as upcoming fixtures.`);
 
   return {
     valid: verified.length > 0 && rejected.length === 0,
@@ -443,6 +522,7 @@ async function executePublicationJob(env, {
   origin,
   adminEmail,
   mode = 'MANUAL',
+  graphicType = 'RESULTS',
   date,
   template = 'multi_competition_daily',
   orientation = 'portrait_4_5',
@@ -458,16 +538,22 @@ async function executePublicationJob(env, {
   existingLogId = null,
   skipVerification = false
 }) {
-  // 1. Server-side Results Data Verification
+  const normGraphicType = String(graphicType || 'RESULTS').toUpperCase() === 'LEAGUE_FIXTURES' ? 'LEAGUE_FIXTURES' : 'RESULTS';
+
+  // 1. Server-side Verification (Results FT/AET/PEN vs Upcoming Fixtures NS/TBD)
   const verification = skipVerification
     ? { valid: true, verified: matches, rejected: [], errors: [] }
-    : verifyMatchesForPublication(matches);
+    : (normGraphicType === 'LEAGUE_FIXTURES'
+      ? verifyFixturesForPublication(matches)
+      : verifyMatchesForPublication(matches));
 
   if (!verification.valid) {
     return {
       success: false,
       statusCode: 422,
-      error: 'Results Data Verification failed. Publication aborted.',
+      error: normGraphicType === 'LEAGUE_FIXTURES'
+        ? 'Upcoming Fixtures Data Verification failed. Publication aborted.'
+        : 'Results Data Verification failed. Publication aborted.',
       verification
     };
   }
@@ -497,6 +583,7 @@ async function executePublicationJob(env, {
 
   // 2. Idempotency & Duplicate-Post Protection (per channel)
   const idempotencyHash = await computeGraphicIdempotencyHash({
+    graphicType: normGraphicType,
     date: date || new Date().toISOString().slice(0, 10),
     template,
     orientation,
@@ -614,6 +701,7 @@ async function executePublicationJob(env, {
   const logRecord = {
     id: existingLogId || `rpub_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
     mode,
+    graphicType: normGraphicType,
     date: date || new Date().toISOString().slice(0, 10),
     template,
     orientation,
@@ -662,14 +750,18 @@ async function executePublicationJob(env, {
     await saveSocialContent(env, {
       id: logRecord.id,
       title: headline,
-      category: SOCIAL_CONTENT_CATEGORIES.RESULTS_GRAPHIC,
+      category: normGraphicType === 'LEAGUE_FIXTURES'
+        ? SOCIAL_CONTENT_CATEGORIES.LEAGUE_FIXTURES_GRAPHIC
+        : SOCIAL_CONTENT_CATEGORIES.RESULTS_GRAPHIC,
       state: overallStatus === 'PUBLISHED' ? SOCIAL_LIFECYCLE_STATES.PUBLISHED : (overallStatus === 'FAILED' ? SOCIAL_LIFECYCLE_STATES.FAILED : SOCIAL_LIFECYCLE_STATES.APPROVED),
       sourceLineage: {
         source: 'FOOTBALL_RESULTS_CENTRE',
+        graphicType: normGraphicType,
         date: logRecord.date,
         template,
         orientation,
-        verifiedMatches: verification.verified
+        verifiedMatches: normGraphicType === 'RESULTS' ? verification.verified : undefined,
+        verifiedFixtures: normGraphicType === 'LEAGUE_FIXTURES' ? verification.verified : undefined
       },
       platforms: platformsObj,
       publishResults: channelResults
@@ -677,10 +769,10 @@ async function executePublicationJob(env, {
   } catch (e) {}
 
   await recordSocialAuditEvent(env, {
-    action: `RESULTS_GRAPHIC_${mode}_${overallStatus}`,
+    action: `${normGraphicType === 'LEAGUE_FIXTURES' ? 'LEAGUE_FIXTURES_GRAPHIC' : 'RESULTS_GRAPHIC'}_${mode}_${overallStatus}`,
     contentId: logRecord.id,
     user: adminEmail,
-    details: `${headline} (${verification.verified.length} verified matches) -> [${normalizedChannels.join(', ')}] | ${overallStatus}`
+    details: `${headline} (${verification.verified.length} verified ${normGraphicType === 'LEAGUE_FIXTURES' ? 'fixtures' : 'matches'}) -> [${normalizedChannels.join(', ')}] | ${overallStatus}`
   });
 
   return {
@@ -860,12 +952,13 @@ export async function onRequest(context) {
         origin,
         adminEmail,
         mode: 'MANUAL',
+        graphicType: body.graphicType || 'RESULTS',
         date: body.date,
         template: body.template,
         orientation: body.orientation,
         headline: body.headline,
         subtitle: body.subtitle,
-        matches: body.matches,
+        matches: body.fixtures || body.matches,
         caption: body.caption,
         channels: body.channels,
         telegramTarget: body.telegramTarget || 'free',
@@ -907,6 +1000,7 @@ export async function onRequest(context) {
         origin,
         adminEmail,
         mode: 'RETRY',
+        graphicType: existing.graphicType || 'RESULTS',
         date: existing.date,
         template: existing.template,
         orientation: existing.orientation,
@@ -937,11 +1031,16 @@ export async function onRequest(context) {
         }), { status: 409, headers: adminCorsHeaders() });
       }
 
-      const verification = verifyMatchesForPublication(body.matches);
+      const schedGraphicType = String(body.graphicType || 'RESULTS').toUpperCase() === 'LEAGUE_FIXTURES' ? 'LEAGUE_FIXTURES' : 'RESULTS';
+      const verification = schedGraphicType === 'LEAGUE_FIXTURES'
+        ? verifyFixturesForPublication(body.fixtures || body.matches)
+        : verifyMatchesForPublication(body.matches);
       if (!verification.valid) {
         return new Response(JSON.stringify({
           success: false,
-          error: 'Results Data Verification failed. Cannot schedule unverified results.',
+          error: schedGraphicType === 'LEAGUE_FIXTURES'
+            ? 'Upcoming Fixtures Data Verification failed. Cannot schedule unverified fixtures.'
+            : 'Results Data Verification failed. Cannot schedule unverified results.',
           verification
         }), { status: 422, headers: adminCorsHeaders() });
       }
@@ -976,6 +1075,7 @@ export async function onRequest(context) {
       }
 
       const idempotencyHash = await computeGraphicIdempotencyHash({
+        graphicType: schedGraphicType,
         date: body.date || new Date().toISOString().slice(0, 10),
         template: body.template || 'multi_competition_daily',
         orientation: body.orientation || 'portrait_4_5',
@@ -1021,6 +1121,7 @@ export async function onRequest(context) {
 
       const scheduleItem = {
         scheduleId: `rsch_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`,
+        graphicType: schedGraphicType,
         status: 'SCHEDULED',
         scheduledAt: new Date(scheduledMs).toISOString(),
         date: body.date || new Date().toISOString().slice(0, 10),
@@ -1125,6 +1226,7 @@ export async function onRequest(context) {
           origin,
           adminEmail: job.createdBy || adminEmail,
           mode: 'SCHEDULED',
+          graphicType: job.graphicType || 'RESULTS',
           date: job.date,
           template: job.template,
           orientation: job.orientation,
