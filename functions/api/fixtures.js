@@ -14,7 +14,7 @@
 const FALLBACK_API_KEY = '2a68951288bede4261ef3365fa11f2c8';
 const API_HOST = 'https://v3.football.api-sports.io';
 const ESPN_BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
-const ESPN_CORE_LEAGUES = 'https://sports.core.api.espn.com/v2/sports/soccer/leagues?limit=250';
+const ESPN_CORE_LEAGUES = 'https://sports.core.api.espn.com/v2/sports/soccer/leagues?limit=300';
 const MAX_API_SPORTS_PAGES = 5;
 
 // Authoritative featured mapping between API-Sports League IDs and ESPN Official Competition Slugs
@@ -575,7 +575,7 @@ async function fetchDynamicCompetitionsList(headers) {
   diag.activeProvider = 'ESPN Official Soccer Directory (Verified Fallback)';
 
   const compMap = new Map();
-  // Seed featured priority order first so canonical IDs/names are preserved cleanly
+  // Seed featured priority order + enriched secondary leagues (live ESPN Core directory expands to 220+)
   for (let i = 0; i < VERIFIED_SECONDARY_LEAGUES.length; i++) {
     const f = VERIFIED_SECONDARY_LEAGUES[i];
     compMap.set(f.slug, {
@@ -592,10 +592,33 @@ async function fetchDynamicCompetitionsList(headers) {
     });
   }
 
+  for (const [slug, meta] of Object.entries(EXTRA_SLUG_META)) {
+    if (!compMap.has(slug)) {
+      compMap.set(slug, {
+        key: slug,
+        id: meta.id || null,
+        slug,
+        name: meta.name,
+        country: meta.country || '',
+        logo: meta.id ? `https://media.api-sports.io/football/leagues/${meta.id}.png` : '',
+        season: null,
+        seasonDisplay: null,
+        featuredPriority: 30,
+        source: 'ESPN_OFFICIAL_DIRECTORY'
+      });
+    }
+  }
+
+  const espnHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+    'Accept': 'application/json'
+  };
   const [coreRes, panelRes] = await Promise.allSettled([
-    fetch(ESPN_CORE_LEAGUES, { headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' } }),
-    fetch(`${ESPN_BASE}/scorepanel`, { headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' } })
+    fetch(ESPN_CORE_LEAGUES, { headers: espnHeaders }),
+    fetch(`${ESPN_BASE}/scorepanel?limit=250`, { headers: espnHeaders })
   ]);
+  diag.espnCoreStatus = coreRes.status === 'fulfilled' ? coreRes.value.status : 'FETCH_ERROR';
+  diag.espnPanelStatus = panelRes.status === 'fulfilled' ? panelRes.value.status : 'FETCH_ERROR';
 
   if (panelRes.status === 'fulfilled' && panelRes.value.ok) {
     try {
@@ -823,12 +846,12 @@ async function fetchLeagueFixturesSchedule({ leagueParam, rangeMode, fromParam, 
       // Determine exact single dates to fetch from calendar (bounded <= 10 subrequests!)
       let datesToFetch = [];
       if (win.mode === 'matchweek' && calendarDays.length > 0) {
-        // Pick the next contiguous upcoming matchweek cluster (dates within 4 days of first upcoming calendar date)
+        // Capture full upcoming matchweek (up to 7 days ahead so Monday->Sunday/Monday matchweeks never cut off mid-weekend)
         const upcomingCal = calendarDays.filter(d => d >= win.from);
         if (upcomingCal.length > 0) {
           const anchor = upcomingCal[0];
-          const clusterEnd = shiftIsoDate(anchor, 4);
-          datesToFetch = upcomingCal.filter(d => d <= clusterEnd).slice(0, 6);
+          const clusterEnd = shiftIsoDate(anchor, 7);
+          datesToFetch = upcomingCal.filter(d => d <= clusterEnd).slice(0, 8);
           win.from = datesToFetch[0];
           win.to = datesToFetch[datesToFetch.length - 1];
         }
