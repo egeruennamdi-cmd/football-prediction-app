@@ -40,36 +40,89 @@ const VERIFIED_SECONDARY_LEAGUES = [
   { slug: 'bel.1',             id: 144, name: 'Jupiler Pro League',        country: 'Belgium' }
 ];
 
-// Human-friendly region/name metadata for additional live ESPN soccer slugs (used only to enrich dynamic slugs)
+// Verified metadata for additional live ESPN soccer slugs (aligned 1-to-1 with UniversalCompetitionRegistry)
 const EXTRA_SLUG_META = {
   'eng.3': { id: 41, name: 'English League One', country: 'England' },
   'eng.4': { id: 42, name: 'English League Two', country: 'England' },
-  'eng.fa': { id: 45, name: 'English FA Cup', country: 'England' },
-  'eng.league_cup': { id: 48, name: 'English EFL Cup', country: 'England' },
+  'eng.5': { id: 43, name: 'National League', country: 'England' },
+  'eng.fa': { id: 45, name: 'FA Cup', country: 'England' },
+  'eng.league_cup': { id: 48, name: 'EFL Cup', country: 'England' },
+  'eng.w.1': { id: 44, name: "Women's Super League", country: 'England' },
   'esp.2': { id: 141, name: 'LaLiga 2', country: 'Spain' },
   'esp.copa_del_rey': { id: 143, name: 'Copa del Rey', country: 'Spain' },
+  'esp.w.1': { id: 142, name: 'Liga F', country: 'Spain' },
   'ita.2': { id: 136, name: 'Serie B', country: 'Italy' },
   'ita.coppa_italia': { id: 137, name: 'Coppa Italia', country: 'Italy' },
   'ger.2': { id: 79, name: '2. Bundesliga', country: 'Germany' },
   'ger.dfb_pokal': { id: 81, name: 'DFB-Pokal', country: 'Germany' },
   'fra.2': { id: 62, name: 'Ligue 2', country: 'France' },
   'fra.coupe_de_france': { id: 66, name: 'Coupe de France', country: 'France' },
-  'bra.1': { id: 71, name: 'Brasileirão Serie A', country: 'Brazil' },
+  'fra.w.1': { id: 64, name: 'Première Ligue Féminine', country: 'France' },
+  'ned.2': { id: 89, name: 'Eerste Divisie', country: 'Netherlands' },
+  'ned.cup': { id: 90, name: 'KNVB Cup', country: 'Netherlands' },
+  'ned.w.1': { id: 91, name: 'Eredivisie Vrouwen', country: 'Netherlands' },
+  'por.taca.portugal': { id: 96, name: 'Taça de Portugal', country: 'Portugal' },
+  'sco.2': { id: 180, name: 'Scottish Championship', country: 'Scotland' },
+  'sco.tennents': { id: 181, name: 'Scottish Cup', country: 'Scotland' },
+  'sco.cis': { id: 185, name: 'Scottish League Cup', country: 'Scotland' },
+  'ksa.kings.cup': { id: 504, name: "King's Cup", country: 'Saudi Arabia' },
+  'bra.1': { id: 71, name: 'Brasileirão Série A', country: 'Brazil' },
+  'bra.2': { id: 72, name: 'Brasileirão Série B', country: 'Brazil' },
+  'bra.copa_do_brazil': { id: 73, name: 'Copa do Brasil', country: 'Brazil' },
+  'bra.camp.paulista': { id: 475, name: 'Campeonato Paulista', country: 'Brazil' },
   'arg.1': { id: 128, name: 'Liga Profesional Argentina', country: 'Argentina' },
-  'usa.1': { id: 253, name: 'Major League Soccer (MLS)', country: 'USA' },
+  'arg.2': { id: 129, name: 'Primera Nacional', country: 'Argentina' },
+  'arg.copa': { id: 130, name: 'Copa Argentina', country: 'Argentina' },
+  'usa.1': { id: 253, name: 'MLS', country: 'USA' },
+  'usa.usl.1': { id: 255, name: 'USL Championship', country: 'USA' },
+  'usa.open': { id: 257, name: 'US Open Cup', country: 'USA' },
+  'usa.nwsl': { id: 254, name: 'NWSL', country: 'USA' },
   'mex.1': { id: 262, name: 'Liga MX', country: 'Mexico' },
+  'mex.2': { id: 263, name: 'Liga de Expansión MX', country: 'Mexico' },
+  'mex.w.1': { id: 673, name: 'Liga MX Femenil', country: 'Mexico' },
+  'col.1': { id: 239, name: 'Colombia Primera A', country: 'Colombia' },
+  'col.copa': { id: 241, name: 'Copa Colombia', country: 'Colombia' },
+  'chi.1': { id: 265, name: 'Chile Primera División', country: 'Chile' },
+  'chi.copa_chi': { id: 267, name: 'Copa Chile', country: 'Chile' },
+  'ecu.1': { id: 242, name: 'Ecuador Liga Pro', country: 'Ecuador' },
+  'per.1': { id: 281, name: 'Peru Liga 1', country: 'Peru' },
+  'uru.1': { id: 268, name: 'Uruguay Primera División', country: 'Uruguay' },
+  'par.1': { id: 250, name: 'Paraguay Primera División', country: 'Paraguay' },
+  'ven.1': { id: 299, name: 'Venezuela Primera División', country: 'Venezuela' },
+  'bol.1': { id: 344, name: 'Bolivia Primera División', country: 'Bolivia' },
+  'crc.1': { id: 162, name: 'Costa Rica Primera División', country: 'Costa Rica' },
+  'hon.1': { id: 234, name: 'Honduras Liga Nacional', country: 'Honduras' },
+  'gua.1': { id: 339, name: 'Guatemala Liga Nacional', country: 'Guatemala' },
+  'slv.1': { id: 370, name: 'El Salvador Primera División', country: 'El Salvador' },
   'jpn.1': { id: 98, name: 'J1 League', country: 'Japan' },
-  'aus.1': { id: 188, name: 'A-League Men', country: 'Australia' },
-  'gre.1': { id: 197, name: 'Super League Greece', country: 'Greece' },
+  'chn.1': { id: 169, name: 'Chinese Super League', country: 'China' },
+  'ind.1': { id: 323, name: 'Indian Super League', country: 'India' },
+  'ind.2': { id: 324, name: 'I-League', country: 'India' },
+  'aus.1': { id: 188, name: 'A-League', country: 'Australia' },
+  'aus.w.1': { id: 190, name: 'A-League Women', country: 'Australia' },
+  'rsa.1': { id: 288, name: 'South African PSL', country: 'South Africa' },
+  'rus.1': { id: 235, name: 'Russian Premier League', country: 'Russia' },
+  'gre.1': { id: 197, name: 'Greek Super League', country: 'Greece' },
   'aut.1': { id: 218, name: 'Austrian Bundesliga', country: 'Austria' },
   'sui.1': { id: 207, name: 'Swiss Super League', country: 'Switzerland' },
   'den.1': { id: 119, name: 'Danish Superliga', country: 'Denmark' },
-  'nor.1': { id: 103, name: 'Norwegian Eliteserien', country: 'Norway' },
-  'swe.1': { id: 113, name: 'Swedish Allsvenskan', country: 'Sweden' },
+  'nor.1': { id: 103, name: 'Eliteserien', country: 'Norway' },
+  'swe.1': { id: 113, name: 'Allsvenskan', country: 'Sweden' },
   'conmebol.libertadores': { id: 13, name: 'Copa Libertadores', country: 'South America' },
   'conmebol.sudamericana': { id: 11, name: 'Copa Sudamericana', country: 'South America' },
+  'conmebol.america': { id: 9, name: 'Copa América', country: 'South America' },
+  'concacaf.champions': { id: 16, name: 'CONCACAF Champions Cup', country: 'North America' },
+  'concacaf.leagues.cup': { id: 772, name: 'Leagues Cup', country: 'USA / Mexico' },
+  'afc.champions': { id: 17, name: 'AFC Champions League Elite', country: 'Asia' },
+  'afc.cup': { id: 18, name: 'AFC Champions League 2', country: 'Asia' },
+  'afc.asian.cup': { id: 7, name: 'AFC Asian Cup', country: 'Asia' },
   'uefa.nations': { id: 5, name: 'UEFA Nations League', country: 'Europe' },
+  'uefa.super_cup': { id: 531, name: 'UEFA Super Cup', country: 'Europe' },
+  'uefa.euro': { id: 4, name: 'UEFA Euro Championship', country: 'Europe' },
+  'uefa.wchampions': { id: 525, name: "UEFA Women's Champions League", country: 'Europe' },
   'fifa.world': { id: 1, name: 'FIFA World Cup', country: 'World' },
+  'fifa.wwc': { id: 8, name: "FIFA Women's World Cup", country: 'World' },
+  'fifa.cwc': { id: 15, name: 'FIFA Club World Cup', country: 'World' },
   'fifa.friendly': { id: 10, name: 'International Friendlies', country: 'World' }
 };
 
@@ -459,11 +512,9 @@ async function fetchEspnFixturesForDate(dateParam, timezoneParam, leagueFilterId
   const targetTz = (timezoneParam && timezoneParam !== 'local') ? timezoneParam : 'UTC';
   const queryDates = buildEspnQueryDates(dateParam, targetTz);
 
-  const targetLeagues = leagueFilterId
-    ? VERIFIED_SECONDARY_LEAGUES.filter(l => String(l.id) === String(leagueFilterId))
+  const leaguesToQuery = leagueFilterId
+    ? [resolveLeagueTargetConfig(leagueFilterId)]
     : VERIFIED_SECONDARY_LEAGUES;
-
-  const leaguesToQuery = targetLeagues.length > 0 ? targetLeagues : VERIFIED_SECONDARY_LEAGUES;
 
   const tasks = [];
   for (const lg of leaguesToQuery) {
@@ -1027,6 +1078,186 @@ async function fetchLeagueFixturesSchedule({ leagueParam, rangeMode, fromParam, 
   };
 }
 
+/**
+ * Fetches verified completed results for ANY single competition (by API-Sports ID or ESPN slug),
+ * supporting either an explicit date (YYYY-MM-DD) or automatic latest-completed matchweek lookup.
+ */
+async function fetchLeagueCompletedResults({ leagueParam, dateParam, roundParam, seasonParam, safeTimezone, headers }) {
+  const lgConfig = resolveLeagueTargetConfig(leagueParam);
+  const todayInTz = formatDateInTimezone(new Date().toISOString(), safeTimezone) || new Date().toISOString().slice(0, 10);
+  const hasExplicitDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam);
+
+  const diag = {
+    requestedLeague: leagueParam,
+    resolvedSlug: lgConfig.slug,
+    resolvedId: lgConfig.id || null,
+    requestedDate: hasExplicitDate ? dateParam : 'LATEST_COMPLETED',
+    requestedTimezone: safeTimezone,
+    httpStatus: 200,
+    primaryProvider: 'API-Sports v3',
+    primaryStatus: 'OK',
+    primaryError: null,
+    activeProvider: 'API-Sports v3',
+    fallbackActivated: false,
+    retrievedCount: 0,
+    fetchedAt: new Date().toISOString()
+  };
+
+  let competitionMeta = {
+    id: lgConfig.id || lgConfig.slug,
+    slug: lgConfig.slug,
+    name: lgConfig.name,
+    country: lgConfig.country,
+    logo: lgConfig.id ? `https://media.api-sports.io/football/leagues/${lgConfig.id}.png` : '',
+    season: seasonParam ? Number(seasonParam) : null,
+    seasonDisplay: null,
+    stage: null,
+    availableRounds: []
+  };
+
+  let fixtures = [];
+  let primarySucceeded = false;
+
+  if (lgConfig.id && /^\d+$/.test(String(lgConfig.id))) {
+    const seasonYear = seasonParam && /^\d{4}$/.test(seasonParam)
+      ? seasonParam
+      : String(new Date().getUTCMonth() >= 6 ? new Date().getUTCFullYear() : new Date().getUTCFullYear() - 1);
+
+    let apiUrl = `${API_HOST}/fixtures?league=${encodeURIComponent(lgConfig.id)}&season=${encodeURIComponent(seasonYear)}&timezone=${encodeURIComponent(safeTimezone)}`;
+    if (hasExplicitDate) {
+      apiUrl += `&date=${encodeURIComponent(dateParam)}`;
+    } else if (roundParam) {
+      apiUrl += `&round=${encodeURIComponent(roundParam)}`;
+    } else {
+      apiUrl += `&status=FT-AET-PEN&last=20`;
+    }
+
+    const primaryFx = await fetchApiSportsPaginated(apiUrl, headers);
+    if (primaryFx.ok) {
+      primarySucceeded = true;
+      fixtures = primaryFx.response.map(fx => {
+        if (!fx || !fx.league) return fx;
+        const parsed = parseStructuredRoundMetadata(fx.league.round, null);
+        return {
+          ...fx,
+          league: {
+            ...fx.league,
+            slug: fx.league.slug || lgConfig.slug || null,
+            seasonDisplay: fx.league.seasonDisplay || `${seasonYear}-${String(Number(seasonYear) + 1).slice(-2)}`,
+            stage: fx.league.stage || parsed.stage,
+            matchday: fx.league.matchday || parsed.matchday
+          }
+        };
+      });
+      competitionMeta.season = Number(seasonYear);
+      competitionMeta.seasonDisplay = `${seasonYear}-${String(Number(seasonYear) + 1).slice(-2)}`;
+    } else {
+      diag.primaryStatus = 'ERROR';
+      diag.primaryError = primaryFx.errorMessage || 'API-Sports v3 request failed';
+    }
+  } else {
+    diag.primaryStatus = 'SKIPPED_DYNAMIC_SLUG';
+  }
+
+  if (!primarySucceeded) {
+    diag.fallbackActivated = true;
+    diag.activeProvider = 'ESPN Official Soccer Scoreboard (Verified Fallback)';
+    const baseRes = await fetch(`${ESPN_BASE}/${encodeURIComponent(lgConfig.slug)}/scoreboard`, {
+      headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' }
+    });
+
+    if (baseRes.ok) {
+      const baseJson = await baseRes.json();
+      const lgMeta = Array.isArray(baseJson.leagues) ? baseJson.leagues[0] : {};
+      competitionMeta.name = lgConfig.featuredPriority <= 18 ? lgConfig.name : (lgMeta.name || lgConfig.name);
+      competitionMeta.logo = lgMeta.logos?.[0]?.href || competitionMeta.logo;
+      competitionMeta.season = lgMeta.season?.year || competitionMeta.season;
+      competitionMeta.seasonDisplay = lgMeta.season?.displayName || competitionMeta.seasonDisplay;
+      competitionMeta.stage = lgMeta.season?.type?.name || null;
+
+      const rawCalendar = Array.isArray(lgMeta.calendar) ? lgMeta.calendar : [];
+      const calendarDays = Array.from(new Set(
+        rawCalendar.map(d => (typeof d === 'string' ? d.slice(0, 10) : '')).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      )).sort();
+
+      let datesToFetch = [];
+      if (hasExplicitDate) {
+        datesToFetch = buildEspnQueryDates(dateParam, safeTimezone).map(ymd => `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`);
+      } else if (calendarDays.length > 0) {
+        // Grab the last 5 past match dates from official calendar to retrieve the most recent completed matchweek
+        const pastDays = calendarDays.filter(d => d <= todayInTz);
+        datesToFetch = pastDays.slice(-5);
+      } else {
+        // For list-calendar cups/UEFA tournaments, probe recent consecutive 7 days plus any calendar entry start/end dates
+        const extraDates = new Set();
+        for (let offset = 0; offset <= 7; offset++) {
+          extraDates.add(shiftIsoDate(todayInTz, -offset));
+        }
+        for (const entry of rawCalendar) {
+          if (entry && typeof entry === 'object' && typeof entry.startDate === 'string' && entry.startDate.slice(0, 10) <= todayInTz) {
+            extraDates.add(entry.startDate.slice(0, 10));
+          }
+        }
+        datesToFetch = Array.from(extraDates).sort().slice(-8);
+      }
+
+      const dedup = new Map();
+      // Include completed events already present on the base scoreboard response
+      for (const ev of (Array.isArray(baseJson.events) ? baseJson.events : [])) {
+        const fx = convertEspnEventToCanonicalFixture(ev, { ...lgConfig, name: competitionMeta.name }, lgMeta);
+        if (fx) dedup.set(String(fx.fixture.id), fx);
+      }
+      const dateResults = await Promise.allSettled(datesToFetch.map(async (isoD) => {
+        const ymd = isoD.replace(/-/g, '');
+        const r = await fetch(`${ESPN_BASE}/${encodeURIComponent(lgConfig.slug)}/scoreboard?dates=${ymd}`, {
+          headers: { 'User-Agent': 'DeepPredictBet/1.0', 'Accept': 'application/json' }
+        });
+        if (!r.ok) return [];
+        const j = await r.json();
+        const m = Array.isArray(j.leagues) ? j.leagues[0] : lgMeta;
+        return (Array.isArray(j.events) ? j.events : [])
+          .map(ev => convertEspnEventToCanonicalFixture(ev, { ...lgConfig, name: competitionMeta.name }, m))
+          .filter(Boolean);
+      }));
+
+      for (const dr of dateResults) {
+        if (dr.status === 'fulfilled') {
+          for (const fx of dr.value) dedup.set(String(fx.fixture.id), fx);
+        }
+      }
+
+      const COMPLETED = new Set(['FT', 'AET', 'PEN']);
+      const allCompleted = Array.from(dedup.values()).filter(fx => {
+        const st = String(fx.fixture?.status?.short || '').toUpperCase();
+        if (!COMPLETED.has(st)) return false;
+        if (hasExplicitDate) {
+          return formatDateInTimezone(fx.fixture?.date, safeTimezone) === dateParam;
+        }
+        return true;
+      });
+      allCompleted.sort((a, b) => String(b.fixture?.date || '').localeCompare(String(a.fixture?.date || '')));
+      fixtures = allCompleted;
+    } else {
+      diag.httpStatus = baseRes.status;
+    }
+  }
+
+  diag.retrievedCount = fixtures.length;
+  diag.fetchedAt = new Date().toISOString();
+
+  return {
+    success: primarySucceeded || diag.httpStatus < 400,
+    mode: 'league-results',
+    competition: competitionMeta,
+    date: hasExplicitDate ? dateParam : (fixtures[0]?.fixture?.date ? formatDateInTimezone(fixtures[0].fixture.date, safeTimezone) : todayInTz),
+    timezone: safeTimezone,
+    fetchedAt: diag.fetchedAt,
+    count: fixtures.length,
+    diagnostics: diag,
+    response: fixtures
+  };
+}
+
 export async function onRequest(context) {
   const cache = caches.default;
   const url = new URL(context.request.url);
@@ -1089,6 +1320,37 @@ export async function onRequest(context) {
       return response;
     } catch (err) {
       return new Response(JSON.stringify({ success: false, error: err.message, competitions: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+      });
+    }
+  }
+
+  // NEW MODE C: League-Specific Completed Full-Time Results (?mode=league-results)
+  if (modeParam === 'league-results') {
+    try {
+      const resultsPayload = await fetchLeagueCompletedResults({
+        leagueParam: league || 'ita.1',
+        dateParam: isValidDateParam ? dateParam : '',
+        roundParam,
+        seasonParam,
+        safeTimezone,
+        headers
+      });
+      const response = new Response(JSON.stringify(resultsPayload), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': resultsPayload.count > 0 ? 'public, max-age=180, s-maxage=180' : 'no-cache',
+          'Access-Control-Allow-Origin': '*'
+        }
+      });
+      if (resultsPayload.count > 0 && !noCache) {
+        context.waitUntil(cache.put(cacheKey, response.clone()));
+      }
+      return response;
+    } catch (err) {
+      return new Response(JSON.stringify({ success: false, mode: 'league-results', error: err.message, response: [] }), {
         status: 200,
         headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
       });

@@ -107,7 +107,7 @@
     }
   };
 
-  // Additional Competition-Specific League Phase Templates (Sections A, B & C — integrated alongside the 7 core templates)
+  // Additional Competition-Specific Templates (UEFA League Phase + Domestic League Matchday + Cup/Knockout — integrated alongside the 7 core templates)
   const COMPETITION_SPECIFIC_TEMPLATES = {
     europa_league_phase: {
       id: 'europa_league_phase',
@@ -124,7 +124,19 @@
     competition_league_phase: {
       id: 'competition_league_phase',
       name: '🏆 Competition-Specific League Phase (Auto-Theme by ID)',
-      description: 'Automatically applies competition branding (UEL, UECL, UCL, Serie A, Premier League, Bundesliga, LaLiga, Ligue 1, Saudi Pro League) via stable ID.',
+      description: 'Automatically applies European League Phase branding (UEL, UECL, UCL, AFC Elite) via stable ID.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    domestic_league_matchday: {
+      id: 'domestic_league_matchday',
+      name: '🏟️ Domestic League Matchday Results (Auto-Theme by ID)',
+      description: 'Automatically applies domestic league branding (Serie A, Serie B, LaLiga, LaLiga 2, Bundesliga, 2. Bundesliga, Premier League, Championship, Ligue 1, Primeira Liga, Brasileirão, Saudi Pro League) without forcing European League Phase headings.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    cup_knockout_board: {
+      id: 'cup_knockout_board',
+      name: '🏆 Cup & Knockout Round Results',
+      description: 'Dedicated knockout cup results layout for FA Cup, Coppa Italia, Copa del Rey, DFB-Pokal, Coupe de France & international cups.',
       defaultOrientation: 'portrait_4_5'
     }
   };
@@ -175,6 +187,8 @@
   const adminState = {
     studioMode: 'COMPLETED_RESULTS', // 'COMPLETED_RESULTS' | 'LEAGUE_FIXTURES'
     selectedDate: null,
+    selectedSingleCompetitionKey: '',
+    selectedSingleCompetitionMeta: null,
     timezone: 'UTC',
     selectedCompetitions: new Set(),
     excludedMatchIds: new Set(),
@@ -2458,13 +2472,18 @@
     const selectedMatches = getAdminSelectedVerifiedMatches();
     const dateIso = adminState.selectedDate || getRelativeIsoDate(0);
 
+    const singleMeta = adminState.selectedSingleCompetitionMeta || null;
     const pages = generateResultsGraphicPages({
       template: adminState.template,
       orientation: adminState.orientation,
       themeOverride: adminState.themeOverride,
       timezone: adminState.timezone,
-      season: adminState.seasonOverride,
+      season: adminState.seasonOverride || (singleMeta && singleMeta.seasonDisplay) || '',
       round: adminState.roundOverride,
+      competitionId: singleMeta ? singleMeta.id : undefined,
+      competitionSlug: singleMeta ? singleMeta.slug : '',
+      competitionName: singleMeta ? singleMeta.name : '',
+      competitionMeta: singleMeta,
       date: dateIso,
       headline: adminState.headline,
       subtitle: adminState.subtitle,
@@ -2660,6 +2679,20 @@
         ${statusBannerHtml}
         ${emergencyBannerHtml}
 
+        ${root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.renderAdminSyncDashboardHtml === 'function'
+          ? root.UniversalCompetitionRegistry.renderAdminSyncDashboardHtml({ contextKey: 'results' })
+          : ''}
+
+        ${root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.renderUniversalCompetitionSelectorHtml === 'function'
+          ? root.UniversalCompetitionRegistry.renderUniversalCompetitionSelectorHtml({
+              contextKey: 'results',
+              selectedKey: adminState.selectedSingleCompetitionKey,
+              showAllCompetitionsReset: true,
+              onClearAllExpr: 'window.FootballResultsCentreEngine.adminClearSingleCompetition()',
+              onSelectExpr: "window.FootballResultsCentreEngine.adminSelectUniversalCompetition('__KEY__')"
+            })
+          : ''}
+
         <!-- Top Control Row: Date, Timezone & Quick Selectors -->
         <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid rgba(255,255,255,0.08);">
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -2698,7 +2731,7 @@
                   <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Graphic Template</label>
                   <select id="rc-admin-template-select" onchange="window.FootballResultsCentreEngine.adminSetTemplate(this.value)"
                     style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px;border-radius:8px;font-size:0.78rem;font-weight:700;">
-                    <optgroup label="🏆 Competition-Specific League Phase">
+                    <optgroup label="🏆 Competition-Specific Templates (League Phase, Domestic &amp; Cups)">
                       ${Object.values(COMPETITION_SPECIFIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${adminState.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
                     </optgroup>
                     <optgroup label="Standard Results Templates">
@@ -3026,6 +3059,9 @@
 
   async function adminLoadDate(isoDate, mountContainer, forceRefresh = false) {
     if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return;
+    if (adminState.selectedSingleCompetitionKey) {
+      return adminSelectUniversalCompetition(adminState.selectedSingleCompetitionKey, { explicitDate: isoDate, forceRefresh });
+    }
     const seq = ++adminFetchSeq;
     adminState.selectedDate = isoDate;
     adminState.loadingFixtures = true;
@@ -3045,6 +3081,145 @@
     adminState.matchOrderByComp = {};
     adminState.loadingFixtures = false;
     renderAdminStudioDom(mountContainer);
+  }
+
+  /**
+   * Fetches verified completed results (FT/AET/PEN) for ANY single competition from the
+   * Universal Competition Registry via /api/fixtures?mode=league-results.
+   */
+  async function fetchCompletedResultsForCompetition(leagueKey, { date = '', timezone = 'UTC', forceRefresh = false } = {}) {
+    const effTz = resolveEffectiveTimezone(timezone);
+    const params = new URLSearchParams({
+      mode: 'league-results',
+      league: String(leagueKey || ''),
+      timezone: effTz
+    });
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) params.set('date', date);
+    if (forceRefresh) params.set('refresh', '1');
+
+    if (typeof root.fetch !== 'function') {
+      return { batch: verifyResultsBatch([]), competition: null, date: date || getRelativeIsoDate(0, effTz), apiError: 'Fetch API unavailable.' };
+    }
+    try {
+      const res = await root.fetch(`/api/fixtures?${params.toString()}`, { headers: { 'Accept': 'application/json' } });
+      let json = null;
+      try { json = await res.json(); } catch (e) {}
+      if (!res.ok) {
+        const msg = (json && json.error) || `Competition results request failed (HTTP ${res.status}).`;
+        const errBatch = verifyResultsBatch([], { targetDate: date || '', targetTimezone: effTz });
+        errBatch.apiError = msg;
+        errBatch.apiDiagnostics = { httpStatus: res.status, activeProvider: 'DeepPredictBet API' };
+        return { batch: errBatch, competition: json ? json.competition : null, date: date || getRelativeIsoDate(0, effTz), apiError: msg };
+      }
+      const rawList = Array.isArray(json && json.response) ? json.response : [];
+      const batch = verifyResultsBatch(rawList, {
+        targetDate: '',
+        targetTimezone: effTz,
+        allowCrossDateForSingleLeague: true
+      });
+      batch.apiDiagnostics = (json && json.diagnostics) || { httpStatus: res.status, activeProvider: 'Verified Feed' };
+      const compMeta = (json && json.competition) || null;
+      if (root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.recordLiveCoverageVerification === 'function') {
+        root.UniversalCompetitionRegistry.recordLiveCoverageVerification(leagueKey, {
+          resultCount: batch.verifiedCompleted.length,
+          logoUrl: compMeta ? (compMeta.logo || compMeta.logoUrl || '') : '',
+          seasonDisplay: compMeta ? (compMeta.seasonDisplay || '') : ''
+        });
+      }
+      return {
+        batch,
+        competition: compMeta,
+        date: (json && json.date) || date || getRelativeIsoDate(0, effTz),
+        apiError: null
+      };
+    } catch (e) {
+      const errBatch = verifyResultsBatch([], { targetDate: date || '', targetTimezone: effTz });
+      errBatch.apiError = e.message || 'Network error while fetching competition completed results.';
+      return { batch: errBatch, competition: null, date: date || getRelativeIsoDate(0, effTz), apiError: errBatch.apiError };
+    }
+  }
+
+  async function adminSelectUniversalCompetition(queryKey, options = {}) {
+    if (!queryKey) return adminClearSingleCompetition();
+    const rawKey = String(queryKey).trim();
+    const regRec = root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.findCompetition === 'function'
+      ? root.UniversalCompetitionRegistry.findCompetition(rawKey)
+      : null;
+
+    if (regRec && !regRec.espnSlug && !regRec.externalProviderId) {
+      adminState.selectedSingleCompetitionKey = regRec.internalId;
+      adminState.selectedSingleCompetitionMeta = {
+        id: null,
+        slug: regRec.internalId,
+        name: regRec.name,
+        country: regRec.country,
+        logoUrl: regRec.logoUrl || '',
+        seasonDisplay: regRec.seasonDisplay || ''
+      };
+      adminState.lastVerification = verifyResultsBatch([]);
+      adminState.selectedCompetitions = new Set();
+      adminState.excludedMatchIds = new Set();
+      adminState.competitionOrder = [];
+      adminState.loadingFixtures = false;
+      adminState.statusMessage = `Coverage Notice: "${regRec.name}" (${regRec.country}) is indexed in Country Directory A-Z but currently has no external football provider feed mapping (UNMAPPED).`;
+      adminState.statusTone = 'info';
+      renderAdminStudioDom();
+      return;
+    }
+
+    const effectiveKey = regRec ? (regRec.espnSlug || String(regRec.externalProviderId)) : rawKey;
+    const seq = ++adminFetchSeq;
+    adminState.selectedSingleCompetitionKey = effectiveKey;
+    adminState.headline = '';
+    adminState.subtitle = '';
+    adminState.activePageIndex = 0;
+    adminState.loadingFixtures = true;
+    adminState.captionManuallyEdited = false;
+
+    if (adminState.themeOverride === 'auto' && regRec && regRec.preferredTemplate && COMPETITION_SPECIFIC_TEMPLATES[regRec.preferredTemplate]) {
+      adminState.template = regRec.preferredTemplate;
+    }
+    renderAdminStudioDom();
+
+    const payload = await fetchCompletedResultsForCompetition(effectiveKey, {
+      date: options.explicitDate || '',
+      timezone: adminState.timezone,
+      forceRefresh: Boolean(options.forceRefresh)
+    });
+    if (seq !== adminFetchSeq) return;
+
+    adminState.selectedSingleCompetitionMeta = {
+      id: (payload.competition && payload.competition.id) || (regRec ? regRec.externalProviderId : null),
+      slug: (payload.competition && payload.competition.slug) || (regRec ? regRec.espnSlug : effectiveKey),
+      name: (payload.competition && payload.competition.name) || (regRec ? regRec.name : effectiveKey),
+      country: (payload.competition && payload.competition.country) || (regRec ? regRec.country : ''),
+      logoUrl: (payload.competition && (payload.competition.logo || payload.competition.logoUrl)) || (regRec ? regRec.logoUrl : ''),
+      seasonDisplay: (payload.competition && payload.competition.seasonDisplay) || (regRec ? regRec.seasonDisplay : '')
+    };
+    if (payload.date) adminState.selectedDate = payload.date;
+    adminState.lastVerification = payload.batch;
+    const comps = Array.from(new Set(payload.batch.verifiedCompleted.map(m => m.competition)));
+    adminState.selectedCompetitions = new Set(comps);
+    adminState.excludedMatchIds = new Set();
+    adminState.competitionOrder = comps;
+    adminState.matchOrderByComp = {};
+    adminState.loadingFixtures = false;
+    adminState.statusMessage = payload.apiError
+      ? payload.apiError
+      : `Loaded ${payload.batch.verifiedCompleted.length} verified full-time result(s) for ${adminState.selectedSingleCompetitionMeta.name}.`;
+    adminState.statusTone = payload.apiError ? 'error' : 'info';
+    renderAdminStudioDom();
+  }
+
+  function adminClearSingleCompetition() {
+    adminState.selectedSingleCompetitionKey = '';
+    adminState.selectedSingleCompetitionMeta = null;
+    adminState.template = 'multi_competition_daily';
+    adminState.headline = '';
+    adminState.subtitle = 'ACROSS COMPETITIONS';
+    adminState.activePageIndex = 0;
+    const activeDate = adminState.selectedDate || getRelativeIsoDate(0, adminState.timezone);
+    return adminLoadDate(activeDate, null, false);
   }
 
   function adminSetTimezone(tz) {
@@ -3236,14 +3411,19 @@
 
   async function adminDownloadPng() {
     const selectedMatches = getAdminSelectedVerifiedMatches();
+    const singleMeta = adminState.selectedSingleCompetitionMeta || null;
     try {
       const rendered = await renderResultsGraphicPngDataUrl({
         template: adminState.template,
         orientation: adminState.orientation,
         themeOverride: adminState.themeOverride,
         timezone: adminState.timezone,
-        season: adminState.seasonOverride,
+        season: adminState.seasonOverride || (singleMeta && singleMeta.seasonDisplay) || '',
         round: adminState.roundOverride,
+        competitionId: singleMeta ? singleMeta.id : undefined,
+        competitionSlug: singleMeta ? singleMeta.slug : '',
+        competitionName: singleMeta ? singleMeta.name : '',
+        competitionMeta: singleMeta,
         pageIndex: adminState.activePageIndex,
         date: adminState.selectedDate || getRelativeIsoDate(0),
         headline: adminState.headline,
@@ -3286,13 +3466,18 @@
   async function buildAdminPublishPayload() {
     const selectedMatches = getAdminSelectedVerifiedMatches();
     const dateIso = adminState.selectedDate || getRelativeIsoDate(0);
+    const singleMeta = adminState.selectedSingleCompetitionMeta || null;
     const rendered = await renderResultsGraphicPngDataUrl({
       template: adminState.template,
       orientation: adminState.orientation,
       themeOverride: adminState.themeOverride,
       timezone: adminState.timezone,
-      season: adminState.seasonOverride,
+      season: adminState.seasonOverride || (singleMeta && singleMeta.seasonDisplay) || '',
       round: adminState.roundOverride,
+      competitionId: singleMeta ? singleMeta.id : undefined,
+      competitionSlug: singleMeta ? singleMeta.slug : '',
+      competitionName: singleMeta ? singleMeta.name : '',
+      competitionMeta: singleMeta,
       pageIndex: adminState.activePageIndex,
       date: dateIso,
       headline: adminState.headline,
@@ -3496,6 +3681,7 @@
 
     // Data & Graphic Generators
     fetchResultsForDate,
+    fetchCompletedResultsForCompetition,
     groupMatchesForGraphic,
     generateResultsGraphicPages,
     generateResultsGraphicSvg,
@@ -3518,6 +3704,8 @@
     renderAdminStudioDom,
     adminSetStudioMode,
     adminLoadDate,
+    adminSelectUniversalCompetition,
+    adminClearSingleCompetition,
     adminSetTimezone,
     adminRefreshPublisherState,
     adminSelectAllCompleted,

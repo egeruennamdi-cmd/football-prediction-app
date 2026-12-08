@@ -68,7 +68,7 @@
     }
   };
 
-  // Competition-Specific League Phase Templates (Sections A, B & C — integrated alongside the 7 core templates)
+  // Competition-Specific Templates (UEFA League Phase + Domestic League Matchday + Cup/Knockout — integrated alongside the 7 core templates)
   const COMPETITION_SPECIFIC_TEMPLATES = {
     europa_league_phase: {
       id: 'europa_league_phase',
@@ -85,7 +85,19 @@
     competition_league_phase: {
       id: 'competition_league_phase',
       name: '🏆 Competition-Specific League Phase (Auto-Theme by ID)',
-      description: 'Automatically applies competition branding (UEL, UECL, UCL, Serie A, Premier League, Bundesliga, LaLiga, Ligue 1, Saudi Pro League) via stable ID.',
+      description: 'Automatically applies European League Phase branding (UEL, UECL, UCL, AFC Elite) via stable ID.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    domestic_league_matchday: {
+      id: 'domestic_league_matchday',
+      name: '🏟️ Domestic League Matchday (Auto-Theme by ID)',
+      description: 'Automatically applies domestic league styling (Serie A, Serie B, LaLiga, LaLiga 2, Bundesliga, 2. Bundesliga, Premier League, Championship, Ligue 1, Primeira Liga, Brasileirão, Saudi Pro League) without forcing European League Phase headings.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    cup_knockout_board: {
+      id: 'cup_knockout_board',
+      name: '🏆 Cup & Knockout Round Schedule',
+      description: 'Dedicated knockout cup layout for FA Cup, Coppa Italia, Copa del Rey, DFB-Pokal, Coupe de France, Taça de Portugal & international cups.',
       defaultOrientation: 'portrait_4_5'
     }
   };
@@ -1395,11 +1407,23 @@
       <div id="admin-league-fixtures-studio">
         ${statusBanner}
 
+        ${root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.renderAdminSyncDashboardHtml === 'function'
+          ? root.UniversalCompetitionRegistry.renderAdminSyncDashboardHtml({ contextKey: 'fixtures' })
+          : ''}
+
+        ${root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.renderUniversalCompetitionSelectorHtml === 'function'
+          ? root.UniversalCompetitionRegistry.renderUniversalCompetitionSelectorHtml({
+              contextKey: 'fixtures',
+              selectedKey: state.selectedCompetitionSlug,
+              onSelectExpr: "window.LeagueFixturesGraphics.selectCompetition('__KEY__')"
+            })
+          : ''}
+
         <!-- Competition & Schedule Control Bar -->
         <div style="background:rgba(15,23,42,0.88);border:1px solid rgba(56,189,248,0.28);border-radius:14px;padding:16px;margin-bottom:18px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
             <h4 style="margin:0;color:#38bdf8;font-size:0.85rem;font-weight:900;text-transform:uppercase;letter-spacing:0.6px;">
-              🏆 Select Football Competition (${state.competitions.length} Available from Live Provider)
+              🗓️ Active Competition Schedule Controls (${compMeta.name || state.selectedCompetitionSlug})
             </h4>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" id="rc-fix-select-all-btn" onclick="window.LeagueFixturesGraphics.selectAllScheduled()" class="btn btn-primary" style="font-size:0.73rem;padding:6px 12px;">
@@ -1411,9 +1435,9 @@
             </div>
           </div>
 
-          <!-- Searchable Competition Picker + Quick Pills -->
+          <!-- Quick Provider Jump + Timezone Selector -->
           <div style="display:grid;grid-template-columns:minmax(200px,1fr) minmax(240px,1.4fr) auto;gap:10px;align-items:center;margin-bottom:10px;">
-            <input type="search" id="rc-fix-comp-search" placeholder="Search 200+ leagues, cups, countries..."
+            <input type="search" id="rc-fix-comp-search" placeholder="Filter live provider dropdown..."
               value="${escapeHtml(state.competitionSearch)}"
               oninput="window.LeagueFixturesGraphics.setCompetitionSearch(this.value)"
               style="background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px 11px;border-radius:9px;font-size:0.78rem;">
@@ -1496,7 +1520,7 @@
                   <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Fixture Template</label>
                   <select id="rc-fix-template-select" onchange="window.LeagueFixturesGraphics.setTemplate(this.value)"
                     style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px;border-radius:8px;font-size:0.78rem;font-weight:700;">
-                    <optgroup label="🏆 Competition-Specific League Phase">
+                    <optgroup label="🏆 Competition-Specific Templates (League Phase, Domestic &amp; Cups)">
                       ${Object.values(COMPETITION_SPECIFIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${state.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
                     </optgroup>
                     <optgroup label="Standard Fixture Templates (7 Formats)">
@@ -1750,6 +1774,9 @@
       const cat = await fetchCompetitionsCatalog();
       state.competitions = Array.isArray(cat.competitions) ? cat.competitions : [];
       state.competitionsLoading = false;
+      if (root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.syncFromSources === 'function') {
+        root.UniversalCompetitionRegistry.syncFromSources({ providerCompetitions: state.competitions });
+      }
     }
 
     if (!state.lastVerification) {
@@ -1778,7 +1805,16 @@
     });
 
     if (seq !== fixtureFetchSeq) return payload;
-    state.selectedCompetitionMeta = payload.competition || { slug: state.selectedCompetitionSlug, name: state.selectedCompetitionSlug };
+    const regRec = root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.findCompetition === 'function'
+      ? root.UniversalCompetitionRegistry.findCompetition(state.selectedCompetitionSlug)
+      : null;
+    state.selectedCompetitionMeta = payload.competition || {
+      id: regRec ? regRec.externalProviderId : null,
+      slug: state.selectedCompetitionSlug,
+      name: regRec ? regRec.name : state.selectedCompetitionSlug,
+      country: regRec ? regRec.country : '',
+      logoUrl: regRec ? regRec.logoUrl : ''
+    };
     state.lastVerification = payload.verification;
     state.lastApiDiagnostics = payload.diagnostics;
     state.lastWindow = payload.window;
@@ -1788,6 +1824,15 @@
     state.loadingFixtures = false;
     state.statusMessage = payload.apiError ? payload.apiError : null;
     state.statusTone = payload.apiError ? 'error' : 'info';
+
+    if (root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.recordLiveCoverageVerification === 'function') {
+      root.UniversalCompetitionRegistry.recordLiveCoverageVerification(state.selectedCompetitionSlug, {
+        fixtureCount: payload.verification && payload.verification.counts ? payload.verification.counts.scheduled : 0,
+        logoUrl: (payload.competition && (payload.competition.logo || payload.competition.logoUrl)) || '',
+        seasonDisplay: (payload.competition && payload.competition.seasonDisplay) || ''
+      });
+    }
+
     refreshParentAdminStudio();
     return payload;
   }
@@ -1799,18 +1844,52 @@
 
   function selectCompetition(slug) {
     if (!slug) return;
-    state.selectedCompetitionSlug = String(slug).trim();
+    const rawKey = String(slug).trim();
+    const regRec = root.UniversalCompetitionRegistry && typeof root.UniversalCompetitionRegistry.findCompetition === 'function'
+      ? root.UniversalCompetitionRegistry.findCompetition(rawKey)
+      : null;
+
+    // Honesty guard: if a Country Directory competition has NO external provider ID or live slug, report clearly without fabricating data!
+    if (regRec && !regRec.espnSlug && !regRec.externalProviderId) {
+      state.selectedCompetitionSlug = regRec.internalId;
+      state.selectedCompetitionMeta = {
+        id: null,
+        slug: regRec.internalId,
+        name: regRec.name,
+        country: regRec.country,
+        logoUrl: regRec.logoUrl || '',
+        seasonDisplay: regRec.seasonDisplay || ''
+      };
+      state.lastVerification = verifyUpcomingFixturesBatch([], { timezone: state.timezone });
+      state.loadingFixtures = false;
+      state.statusMessage = `Coverage Notice: "${regRec.name}" (${regRec.country}) is indexed in the Country Directory A-Z registry but currently has no mapped external football data provider ID (status: UNMAPPED).`;
+      state.statusTone = 'info';
+      refreshParentAdminStudio();
+      return Promise.resolve({ success: false, unmapped: true, competition: state.selectedCompetitionMeta });
+    }
+
+    const effectiveQueryKey = regRec ? (regRec.espnSlug || String(regRec.externalProviderId)) : rawKey;
+    state.selectedCompetitionSlug = effectiveQueryKey;
     state.selectedRound = '';
     state.headline = '';
     state.subtitle = '';
-    // Automatically select competition-specific template for UEFA Europa / Conference / Champions League when on auto theme
-    if (state.themeOverride === 'auto' && root.CompetitionThemeEngine && typeof root.CompetitionThemeEngine.recommendTemplateForCompetition === 'function') {
-      const compRec = (state.competitions || []).find(c => c.slug === state.selectedCompetitionSlug || c.key === state.selectedCompetitionSlug);
-      const recTpl = root.CompetitionThemeEngine.recommendTemplateForCompetition({
-        competitionId: compRec ? compRec.id : null,
-        slug: state.selectedCompetitionSlug
-      });
-      if (recTpl) state.template = recTpl;
+
+    // Automatically apply structure-aware template & branding via stable competition ID
+    if (state.themeOverride === 'auto') {
+      if (regRec && regRec.preferredTemplate && COMPETITION_SPECIFIC_TEMPLATES[regRec.preferredTemplate]) {
+        state.template = regRec.preferredTemplate;
+      } else if (root.CompetitionThemeEngine && typeof root.CompetitionThemeEngine.recommendTemplateForCompetition === 'function') {
+        const compRec = (state.competitions || []).find(c => c.slug === effectiveQueryKey || c.key === effectiveQueryKey);
+        const recTpl = root.CompetitionThemeEngine.recommendTemplateForCompetition({
+          competitionId: (regRec && regRec.externalProviderId) || (compRec ? compRec.id : null),
+          slug: effectiveQueryKey,
+          structure: regRec ? regRec.structure : null,
+          competitionType: regRec ? regRec.competitionType : null
+        });
+        if (recTpl && (COMPETITION_SPECIFIC_TEMPLATES[recTpl] || FIXTURE_TEMPLATES[recTpl])) {
+          state.template = recTpl;
+        }
+      }
     }
     return loadCurrentLeague(false);
   }

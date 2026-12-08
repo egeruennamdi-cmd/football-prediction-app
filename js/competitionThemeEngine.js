@@ -288,6 +288,209 @@
       defaultStageHeading: null,
       officialLogoUrl: 'https://media.api-sports.io/football/leagues/307.png'
     },
+    serie_b_blue_gold: {
+      id: 'serie_b_blue_gold',
+      label: 'Serie B (Blue / Gold)',
+      competitionName: 'Serie B',
+      competitionIds: [136],
+      slugs: ['ita.2'],
+      bgStart: '#050c1d',
+      bgMid: '#0b1b3a',
+      bgEnd: '#040914',
+      primary: '#0284c7',
+      primaryBright: '#fbbf24',
+      secondary: '#f59e0b',
+      glowColor: '#0284c7',
+      ribbonColor: '#0284c7',
+      ribbonSecondary: '#f59e0b',
+      cardBg: 'rgba(10, 22, 46, 0.93)',
+      cardBorder: 'rgba(251, 191, 36, 0.36)',
+      pillBgStart: '#0c284a',
+      pillBgEnd: '#081830',
+      pillText: '#ffffff',
+      stageBadgeBg: '#f59e0b',
+      stageBadgeText: '#050c1d',
+      slotBg: 'rgba(245, 158, 11, 0.16)',
+      slotBorder: '#fbbf24',
+      slotText: '#fde68a',
+      trophyStyle: 'shield_emblem',
+      defaultStageHeading: null,
+      officialLogoUrl: 'https://media.api-sports.io/football/leagues/136.png'
+    },
+    bundesliga2_red_navy: {
+      id: 'bundesliga2_red_navy',
+      label: '2. Bundesliga (Red / Dark Navy)',
+      competitionName: '2. Bundesliga',
+      competitionIds: [79],
+      slugs: ['ger.2'],
+      bgStart: '#070b18',
+      bgMid: '#121830',
+      bgEnd: '#050812',
+      primary: '#dc2626',
+      primaryBright: '#f87171',
+      secondary: '#38bdf8',
+      glowColor: '#dc2626',
+      ribbonColor: '#dc2626',
+      ribbonSecondary: '#3b82f6',
+      cardBg: 'rgba(15, 21, 40, 0.94)',
+      cardBorder: 'rgba(239, 68, 68, 0.38)',
+      pillBgStart: '#36101b',
+      pillBgEnd: '#14172b',
+      pillText: '#ffffff',
+      stageBadgeBg: '#dc2626',
+      stageBadgeText: '#ffffff',
+      slotBg: 'rgba(220, 38, 38, 0.18)',
+      slotBorder: '#ef4444',
+      slotText: '#fca5a5',
+      trophyStyle: 'shield_emblem',
+      defaultStageHeading: null,
+      officialLogoUrl: 'https://media.api-sports.io/football/leagues/79.png'
+    },
+    primeira_liga_green_navy: {
+      id: 'primeira_liga_green_navy',
+      label: 'Primeira Liga (Green / Dark Navy)',
+      competitionName: 'Primeira Liga',
+      competitionIds: [94],
+      slugs: ['por.1'],
+      bgStart: '#050d1c',
+      bgMid: '#0a1f2c',
+      bgEnd: '#040914',
+      primary: '#16a34a',
+      primaryBright: '#4ade80',
+      secondary: '#22c55e',
+      glowColor: '#16a34a',
+      ribbonColor: '#16a34a',
+      ribbonSecondary: '#38bdf8',
+      cardBg: 'rgba(10, 24, 40, 0.93)',
+      cardBorder: 'rgba(34, 197, 94, 0.36)',
+      pillBgStart: '#0c3326',
+      pillBgEnd: '#081b24',
+      pillText: '#ffffff',
+      stageBadgeBg: '#22c55e',
+      stageBadgeText: '#04120b',
+      slotBg: 'rgba(22, 163, 74, 0.18)',
+      slotBorder: '#4ade80',
+      slotText: '#86efac',
+      trophyStyle: 'shield_emblem',
+      defaultStageHeading: null,
+      officialLogoUrl: 'https://media.api-sports.io/football/leagues/94.png'
+    },
+    championship_blue_amber: {
+      id: 'championship_blue_amber',
+      label: 'EFL Championship / English Leagues (Blue / Amber)',
+      competitionName: 'Championship',
+      competitionIds: [40, 41, 42],
+      slugs: ['eng.2', 'eng.3', 'eng.4'],
+      bgStart: '#060c1f',
+      bgMid: '#0d1b3e',
+      bgEnd: '#040814',
+      primary: '#2563eb',
+      primaryBright: '#f59e0b',
+      secondary: '#38bdf8',
+      glowColor: '#1d4ed8',
+      ribbonColor: '#2563eb',
+      ribbonSecondary: '#f59e0b',
+      cardBg: 'rgba(12, 23, 52, 0.93)',
+      cardBorder: 'rgba(245, 158, 11, 0.34)',
+      pillBgStart: '#172e64',
+      pillBgEnd: '#0b1838',
+      pillText: '#ffffff',
+      stageBadgeBg: '#f59e0b',
+      stageBadgeText: '#060c1f',
+      slotBg: 'rgba(37, 99, 235, 0.20)',
+      slotBorder: '#60a5fa',
+      slotText: '#fde68a',
+      trophyStyle: 'shield_emblem',
+      defaultStageHeading: null,
+      officialLogoUrl: 'https://media.api-sports.io/football/leagues/40.png'
+    },
+    laliga2_coral_navy: {
+      id: 'laliga2_coral_navy',
+      label: 'LaLiga 2 / Segunda División (Coral / Dark Navy)',
+      competitionName: 'LaLiga 2',
+      competitionIds: [141],
+      slugs: ['esp.2'],
+      bgStart: '#080c1a',
+      bgMid: '#121932',
+      bgEnd: '#050812',
+      primary: '#f43f5e',
+      primaryBright: '#fb7185',
+      secondary: '#38bdf8',
+      glowColor: '#f43f5e',
+      ribbonColor: '#f43f5e',
+      ribbonSecondary: '#fb923c',
+      cardBg: 'rgba(15, 22, 42, 0.93)',
+      cardBorder: 'rgba(244, 63, 94, 0.36)',
+      pillBgStart: '#381224',
+      pillBgEnd: '#171024',
+      pillText: '#ffffff',
+      stageBadgeBg: '#f43f5e',
+      stageBadgeText: '#ffffff',
+      slotBg: 'rgba(244, 63, 94, 0.18)',
+      slotBorder: '#fb7185',
+      slotText: '#fda4af',
+      trophyStyle: 'shield_emblem',
+      defaultStageHeading: null,
+      officialLogoUrl: 'https://media.api-sports.io/football/leagues/141.png'
+    },
+    brasileirao_green_gold: {
+      id: 'brasileirao_green_gold',
+      label: 'Brasileirão Série A & B (Green / Gold)',
+      competitionName: 'Brasileirão',
+      competitionIds: [71, 72],
+      slugs: ['bra.1', 'bra.2'],
+      bgStart: '#04120b',
+      bgMid: '#092416',
+      bgEnd: '#040c08',
+      primary: '#16a34a',
+      primaryBright: '#facc15',
+      secondary: '#eab308',
+      glowColor: '#16a34a',
+      ribbonColor: '#16a34a',
+      ribbonSecondary: '#facc15',
+      cardBg: 'rgba(9, 28, 18, 0.94)',
+      cardBorder: 'rgba(250, 204, 21, 0.38)',
+      pillBgStart: '#123822',
+      pillBgEnd: '#091f13',
+      pillText: '#ffffff',
+      stageBadgeBg: '#facc15',
+      stageBadgeText: '#04120b',
+      slotBg: 'rgba(234, 179, 8, 0.16)',
+      slotBorder: '#facc15',
+      slotText: '#fef08a',
+      trophyStyle: 'shield_emblem',
+      defaultStageHeading: null,
+      officialLogoUrl: 'https://media.api-sports.io/football/leagues/71.png'
+    },
+    eredivisie_orange_navy: {
+      id: 'eredivisie_orange_navy',
+      label: 'Eredivisie (Orange / Dark Navy)',
+      competitionName: 'Eredivisie',
+      competitionIds: [88, 89],
+      slugs: ['ned.1', 'ned.2'],
+      bgStart: '#060c1c',
+      bgMid: '#0d1a38',
+      bgEnd: '#040814',
+      primary: '#ea580c',
+      primaryBright: '#fb923c',
+      secondary: '#38bdf8',
+      glowColor: '#ea580c',
+      ribbonColor: '#ea580c',
+      ribbonSecondary: '#38bdf8',
+      cardBg: 'rgba(12, 22, 46, 0.93)',
+      cardBorder: 'rgba(251, 146, 60, 0.36)',
+      pillBgStart: '#3a1a0a',
+      pillBgEnd: '#101a34',
+      pillText: '#ffffff',
+      stageBadgeBg: '#ea580c',
+      stageBadgeText: '#ffffff',
+      slotBg: 'rgba(234, 88, 12, 0.18)',
+      slotBorder: '#fb923c',
+      slotText: '#fed7aa',
+      trophyStyle: 'shield_emblem',
+      defaultStageHeading: null,
+      officialLogoUrl: 'https://media.api-sports.io/football/leagues/88.png'
+    },
     deeppredictbet_signature: {
       id: 'deeppredictbet_signature',
       label: 'DeepPredictBet Obsidian Signature',
@@ -430,15 +633,17 @@
   }
 
   /**
-   * Recommends the ideal template ID for a stable competition ID/slug (used on competition switch).
+   * Recommends the ideal competition-specific template for ANY stable competition ID / slug / structure.
+   * Never forces a European League Phase template onto domestic regular-season leagues!
    */
-  function recommendTemplateForCompetition({ competitionId, slug } = {}) {
+  function recommendTemplateForCompetition({ competitionId, slug, structure, competitionType } = {}) {
     const numId = /^\d+$/.test(String(competitionId || '')) ? Number(competitionId) : null;
     const sl = String(slug || '').trim().toLowerCase();
     if (numId === 3 || sl === 'uefa.europa') return 'europa_league_phase';
     if (numId === 848 || sl === 'uefa.europa.conf') return 'conference_league_phase';
-    if (numId === 2 || sl === 'uefa.champions') return 'competition_league_phase';
-    return null;
+    if (numId === 2 || sl === 'uefa.champions' || structure === 'league_phase') return 'competition_league_phase';
+    if (competitionType === 'domestic_cup' || structure === 'knockout_cup' || structure === 'two_legged_knockout') return 'cup_knockout_board';
+    return 'domestic_league_matchday';
   }
 
   // ==========================================================================
@@ -936,8 +1141,19 @@
       matchday: config.matchday || ''
     });
 
-    // Only display LEAGUE PHASE badge if provider confirmed it OR if dedicated UEFA template & competition is UEFA League Phase
-    const effectiveStage = stageInfo.stage || null;
+    // Adapt stage badge cleanly to actual competition structure (Section 8 — NEVER force "LEAGUE PHASE" on domestic leagues!)
+    const isDomesticTemplate = templateId === 'domestic_league_matchday';
+    const isCupTemplate = templateId === 'cup_knockout_board';
+    let effectiveStage = stageInfo.stage || null;
+    if (isDomesticTemplate && effectiveStage === 'LEAGUE PHASE') {
+      effectiveStage = null;
+    } else if (!effectiveStage && isCupTemplate) {
+      effectiveStage = 'KNOCKOUT CUP';
+    } else if (!effectiveStage && isDomesticTemplate && config.competitionStructure === 'regular_league') {
+      effectiveStage = 'REGULAR SEASON';
+    } else if (!effectiveStage && !isDomesticTemplate && !isCupTemplate && theme.defaultStageHeading) {
+      effectiveStage = theme.defaultStageHeading;
+    }
     const effectiveMatchday = stageInfo.matchday || null;
     const effectiveSeason = stageInfo.seasonDisplay || null;
 
