@@ -68,6 +68,28 @@
     }
   };
 
+  // Competition-Specific League Phase Templates (Sections A, B & C — integrated alongside the 7 core templates)
+  const COMPETITION_SPECIFIC_TEMPLATES = {
+    europa_league_phase: {
+      id: 'europa_league_phase',
+      name: '🟠 UEFA Europa League — League Phase',
+      description: 'Orange & black Europa League fixture schedule with LEAGUE PHASE heading & kickoff-time groups.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    conference_league_phase: {
+      id: 'conference_league_phase',
+      name: '🟢 UEFA Conference League — League Phase',
+      description: 'Green & black Conference League fixture schedule with LEAGUE PHASE heading & kickoff-time groups.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    competition_league_phase: {
+      id: 'competition_league_phase',
+      name: '🏆 Competition-Specific League Phase (Auto-Theme by ID)',
+      description: 'Automatically applies competition branding (UEL, UECL, UCL, Serie A, Premier League, Bundesliga, LaLiga, Ligue 1, Saudi Pro League) via stable ID.',
+      defaultOrientation: 'portrait_4_5'
+    }
+  };
+
   // 5 Required Export Dimensions (Section 5)
   const FIXTURE_EXPORT_DIMENSIONS = {
     square_1_1:         { id: 'square_1_1',         label: 'Square 1:1 (1080×1080)',         width: 1080, height: 1080, dynamicHeight: false, platforms: 'Instagram, X, Facebook, Telegram' },
@@ -98,14 +120,14 @@
   };
 
   const QUICK_COMPETITION_SLUGS = [
+    { slug: 'uefa.europa', label: '🟠 Europa League' },
+    { slug: 'uefa.europa.conf', label: '🟢 Conference League' },
+    { slug: 'uefa.champions', label: '🇪🇺 Champions League' },
     { slug: 'ita.1', label: '🇮🇹 Serie A' },
     { slug: 'eng.1', label: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League' },
     { slug: 'esp.1', label: '🇪🇸 LaLiga' },
     { slug: 'ger.1', label: '🇩🇪 Bundesliga' },
     { slug: 'fra.1', label: '🇫🇷 Ligue 1' },
-    { slug: 'uefa.champions', label: '🇪🇺 Champions League' },
-    { slug: 'uefa.europa', label: '🇪🇺 Europa League' },
-    { slug: 'eng.2', label: '🏴󠁧󠁢󠁥󠁮󠁧󠁿 Championship' },
     { slug: 'ksa.1', label: '🇸🇦 Saudi Pro League' },
     { slug: 'caf.champions', label: '🌍 CAF Champions League' }
   ];
@@ -133,6 +155,8 @@
     timezone: 'UTC',
     template: 'league_fixtures',
     orientation: 'portrait_4_5',
+    themeOverride: 'auto',
+    groupByKickoffTime: true,
     headline: '',
     subtitle: '',
     showVenues: true,
@@ -390,8 +414,11 @@
       : null;
 
     const round = isApiShape ? (raw.league?.round || null) : (raw.round || null);
+    const stage = isApiShape ? (raw.league?.stage || null) : (raw.stage || null);
+    const matchday = isApiShape ? (raw.league?.matchday || null) : (raw.matchday || null);
     const season = isApiShape ? (raw.league?.season || null) : (raw.season || null);
     const seasonDisplay = isApiShape ? (raw.league?.seasonDisplay || null) : (raw.seasonDisplay || null);
+    const compSlug = isApiShape ? (raw.league?.slug || null) : (raw.competitionSlug || raw.slug || null);
 
     const reasons = [];
     if (!fixtureId) reasons.push('Missing stable fixture ID');
@@ -416,6 +443,7 @@
       fixtureId,
       matchId: fixtureId,
       competitionId: rawCompId || compMeta.id || null,
+      competitionSlug: compSlug,
       competition: compMeta.name || rawCompName,
       competitionMeta: compMeta,
       homeTeam,
@@ -429,6 +457,8 @@
       status,
       bucket,
       round,
+      stage,
+      matchday,
       season,
       seasonDisplay,
       venue: venueLabel || null,
@@ -791,7 +821,41 @@
    * Strictly uses verified scheduled fixtures (NS/TBD). Never invents rounds, kickoff times, or crests.
    */
   function generateLeagueFixturesGraphicPages(config = {}) {
-    const templateId = FIXTURE_TEMPLATES[config.template] ? config.template : 'league_fixtures';
+    const rawTpl = String(config.template || 'league_fixtures');
+    const themeOverride = config.themeOverride || 'auto';
+    const useCompetitionThemeEngine = Boolean(
+      (COMPETITION_SPECIFIC_TEMPLATES[rawTpl] || (themeOverride && themeOverride !== 'auto') || config.groupByKickoffTime === true) &&
+      root.CompetitionThemeEngine &&
+      typeof root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages === 'function' &&
+      rawTpl !== 'individual_match_card'
+    );
+
+    // Delegate Europa League / Conference League / Auto-Themed League Phase / Kickoff-Grouped boards to CompetitionThemeEngine
+    if (useCompetitionThemeEngine && (COMPETITION_SPECIFIC_TEMPLATES[rawTpl] || (themeOverride && themeOverride !== 'auto'))) {
+      return root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages({
+        mode: 'FIXTURES',
+        template: rawTpl,
+        orientation: config.orientation || (COMPETITION_SPECIFIC_TEMPLATES[rawTpl]?.defaultOrientation || 'portrait_4_5'),
+        themeOverride,
+        timezone: config.timezone || 'UTC',
+        competitionId: config.competitionId ?? config.competitionMeta?.id ?? null,
+        competitionSlug: config.competitionSlug || config.competitionMeta?.slug || '',
+        competitionName: config.competitionName || config.competitionMeta?.name || '',
+        competitionMeta: config.competitionMeta || null,
+        season: config.season || '',
+        round: config.round || '',
+        matchday: config.matchday || '',
+        headline: config.headline || '',
+        subtitle: config.subtitle !== undefined ? config.subtitle : '',
+        showVenues: config.showVenues === true,
+        items: config.fixtures || [],
+        dateOrder: config.dateOrder || [],
+        fixtureOrderByDate: config.fixtureOrderByDate || {},
+        inlineCrestMap: config.inlineCrestMap || {}
+      });
+    }
+
+    const templateId = FIXTURE_TEMPLATES[rawTpl] ? rawTpl : 'league_fixtures';
     const dimKey = FIXTURE_EXPORT_DIMENSIONS[config.orientation]
       ? config.orientation
       : (FIXTURE_TEMPLATES[templateId].defaultOrientation || 'portrait_4_5');
@@ -1265,6 +1329,8 @@
     const pages = generateLeagueFixturesGraphicPages({
       template: state.template,
       orientation: state.orientation,
+      themeOverride: state.themeOverride,
+      groupByKickoffTime: state.groupByKickoffTime,
       competitionMeta: state.selectedCompetitionMeta,
       season: state.selectedSeason,
       round: state.selectedRound,
@@ -1427,10 +1493,15 @@
               </h4>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
                 <div>
-                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Fixture Template (7 Formats)</label>
+                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Fixture Template</label>
                   <select id="rc-fix-template-select" onchange="window.LeagueFixturesGraphics.setTemplate(this.value)"
                     style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px;border-radius:8px;font-size:0.78rem;font-weight:700;">
-                    ${Object.values(FIXTURE_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${state.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    <optgroup label="🏆 Competition-Specific League Phase">
+                      ${Object.values(COMPETITION_SPECIFIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${state.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    </optgroup>
+                    <optgroup label="Standard Fixture Templates (7 Formats)">
+                      ${Object.values(FIXTURE_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${state.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    </optgroup>
                   </select>
                 </div>
                 <div>
@@ -1439,6 +1510,22 @@
                     style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px;border-radius:8px;font-size:0.78rem;font-weight:700;">
                     ${Object.values(FIXTURE_EXPORT_DIMENSIONS).map(d => `<option value="${escapeHtml(d.id)}" ${state.orientation === d.id ? 'selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}
                   </select>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+                <div>
+                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Colour Theme Override</label>
+                  <select id="rc-fix-theme-override" onchange="window.LeagueFixturesGraphics.setThemeOverride(this.value)"
+                    style="width:100%;background:#0b1224;border:1px solid rgba(249,115,22,0.45);color:#ffffff;padding:8px;border-radius:8px;font-size:0.76rem;font-weight:700;">
+                    <option value="auto" ${state.themeOverride === 'auto' ? 'selected' : ''}>✨ Auto (Match Stable Competition ID)</option>
+                    ${root.CompetitionThemeEngine ? Object.values(root.CompetitionThemeEngine.COMPETITION_VISUAL_THEMES).map(th => `<option value="${escapeHtml(th.id)}" ${state.themeOverride === th.id ? 'selected' : ''}>${escapeHtml(th.label)}</option>`).join('') : ''}
+                  </select>
+                </div>
+                <div>
+                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Season Override (Optional)</label>
+                  <input type="text" id="rc-fix-season-input" value="${escapeHtml(state.selectedSeason)}" placeholder="${escapeHtml(compMeta.seasonDisplay || 'Auto Season')}"
+                    oninput="window.LeagueFixturesGraphics.setSeason(this.value)"
+                    style="width:100%;box-sizing:border-box;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px 10px;border-radius:8px;font-size:0.76rem;font-weight:700;">
                 </div>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
@@ -1716,6 +1803,15 @@
     state.selectedRound = '';
     state.headline = '';
     state.subtitle = '';
+    // Automatically select competition-specific template for UEFA Europa / Conference / Champions League when on auto theme
+    if (state.themeOverride === 'auto' && root.CompetitionThemeEngine && typeof root.CompetitionThemeEngine.recommendTemplateForCompetition === 'function') {
+      const compRec = (state.competitions || []).find(c => c.slug === state.selectedCompetitionSlug || c.key === state.selectedCompetitionSlug);
+      const recTpl = root.CompetitionThemeEngine.recommendTemplateForCompetition({
+        competitionId: compRec ? compRec.id : null,
+        slug: state.selectedCompetitionSlug
+      });
+      if (recTpl) state.template = recTpl;
+    }
     return loadCurrentLeague(false);
   }
 
@@ -1745,9 +1841,10 @@
   }
 
   function setTemplate(tplId) {
-    if (!FIXTURE_TEMPLATES[tplId]) return;
+    const tplObj = FIXTURE_TEMPLATES[tplId] || COMPETITION_SPECIFIC_TEMPLATES[tplId];
+    if (!tplObj) return;
     state.template = tplId;
-    state.orientation = FIXTURE_TEMPLATES[tplId].defaultOrientation || state.orientation;
+    state.orientation = tplObj.defaultOrientation || state.orientation;
     state.activePageIndex = 0;
     refreshParentAdminStudio();
   }
@@ -1756,6 +1853,17 @@
     if (!FIXTURE_EXPORT_DIMENSIONS[orientId]) return;
     state.orientation = orientId;
     state.activePageIndex = 0;
+    refreshParentAdminStudio();
+  }
+
+  function setThemeOverride(themeId) {
+    state.themeOverride = themeId || 'auto';
+    state.activePageIndex = 0;
+    refreshParentAdminStudio();
+  }
+
+  function setSeason(val) {
+    state.selectedSeason = String(val || '');
     refreshParentAdminStudio();
   }
 
@@ -1856,6 +1964,8 @@
     return {
       template: state.template,
       orientation: state.orientation,
+      themeOverride: state.themeOverride,
+      groupByKickoffTime: state.groupByKickoffTime,
       competitionMeta: state.selectedCompetitionMeta,
       season: state.selectedSeason,
       round: state.selectedRound,
@@ -2079,6 +2189,7 @@
 
   const api = {
     FIXTURE_TEMPLATES,
+    COMPETITION_SPECIFIC_TEMPLATES,
     FIXTURE_EXPORT_DIMENSIONS,
     FIXTURE_RANGE_MODES,
     TIMEZONE_LABELS,
@@ -2111,6 +2222,8 @@
     setTimezone,
     setTemplate,
     setOrientation,
+    setThemeOverride,
+    setSeason,
     setHeadline,
     setSubtitle,
     setShowVenues,

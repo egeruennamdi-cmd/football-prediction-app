@@ -107,12 +107,36 @@
     }
   };
 
+  // Additional Competition-Specific League Phase Templates (Sections A, B & C — integrated alongside the 7 core templates)
+  const COMPETITION_SPECIFIC_TEMPLATES = {
+    europa_league_phase: {
+      id: 'europa_league_phase',
+      name: '🟠 UEFA Europa League — League Phase',
+      description: 'Orange & black Europa League visual theme with LEAGUE PHASE heading, kickoff-time sections & verified full-time scores.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    conference_league_phase: {
+      id: 'conference_league_phase',
+      name: '🟢 UEFA Conference League — League Phase',
+      description: 'Green & black Conference League visual theme with LEAGUE PHASE heading, kickoff-time sections & verified full-time scores.',
+      defaultOrientation: 'portrait_4_5'
+    },
+    competition_league_phase: {
+      id: 'competition_league_phase',
+      name: '🏆 Competition-Specific League Phase (Auto-Theme by ID)',
+      description: 'Automatically applies competition branding (UEL, UECL, UCL, Serie A, Premier League, Bundesliga, LaLiga, Ligue 1, Saudi Pro League) via stable ID.',
+      defaultOrientation: 'portrait_4_5'
+    }
+  };
+
   // Export Dimensions & Orientations
   const EXPORT_DIMENSIONS = {
-    portrait_4_5:   { id: 'portrait_4_5',   label: 'Portrait 4:5 (1080×1350)',   width: 1080, height: 1350, category: 'portrait',  platforms: 'Instagram Feed, Facebook, Telegram' },
-    vertical_9_16:  { id: 'vertical_9_16',  label: 'Vertical 9:16 (1080×1920)',  width: 1080, height: 1920, category: 'portrait',  platforms: 'Stories, Mobile Vertical, Telegram' },
-    square_1_1:     { id: 'square_1_1',     label: 'Square 1:1 (1080×1080)',     width: 1080, height: 1080, category: 'square',    platforms: 'Instagram, Facebook, X, Telegram' },
-    landscape_16_9: { id: 'landscape_16_9', label: 'Landscape 16:9 (1600×900)',  width: 1600, height: 900,  category: 'landscape', platforms: 'Website Banner, X, Facebook Cover' }
+    portrait_4_5:        { id: 'portrait_4_5',        label: 'Portrait 4:5 (1080×1350)',        width: 1080, height: 1350, category: 'portrait',  platforms: 'Instagram Feed, Facebook, Telegram' },
+    vertical_9_16:       { id: 'vertical_9_16',       label: 'Vertical 9:16 (1080×1920)',       width: 1080, height: 1920, category: 'portrait',  platforms: 'Stories, Mobile Vertical, Telegram' },
+    square_1_1:          { id: 'square_1_1',          label: 'Square 1:1 (1080×1080)',          width: 1080, height: 1080, category: 'square',    platforms: 'Instagram, Facebook, X, Telegram' },
+    landscape_16_9:      { id: 'landscape_16_9',      label: 'Landscape 16:9 (1600×900)',       width: 1600, height: 900,  category: 'landscape', platforms: 'Website Banner, X, Facebook Cover' },
+    landscape_1920_1080: { id: 'landscape_1920_1080', label: 'Landscape HD (1920×1080)',        width: 1920, height: 1080, category: 'landscape', platforms: 'HD Website Banner, X, YouTube' },
+    long_format:         { id: 'long_format',         label: 'Long-Format Vertical (1080×Auto)', width: 1080, height: 1800, category: 'portrait',  platforms: 'Full Matchday Tall Infographic' }
   };
 
   const TIMEZONE_OPTIONS = [
@@ -158,6 +182,12 @@
     matchOrderByComp: {},       // compName -> [matchId, ...]
     template: 'multi_competition_daily',
     orientation: 'portrait_4_5',
+    themeOverride: 'auto',
+    groupByKickoffTime: true,
+    seasonOverride: '',
+    roundOverride: '',
+    activePageIndex: 0,
+    lastPages: [],
     headline: '',
     subtitle: 'ACROSS COMPETITIONS',
     caption: '',
@@ -561,7 +591,17 @@
         homeLogo: resolveSafeClubCrest(homeName, raw.teams.home && raw.teams.home.logo, true),
         awayLogo: resolveSafeClubCrest(awayName, raw.teams.away && raw.teams.away.logo, false),
         competition: compMeta.name,
+        competitionId: compMeta.id || (raw.league && raw.league.id) || null,
+        competitionSlug: (raw.league && raw.league.slug) || null,
         competitionMeta: compMeta,
+        season: (raw.league && raw.league.season) || null,
+        seasonDisplay: (raw.league && raw.league.seasonDisplay) || null,
+        round: (raw.league && raw.league.round) || null,
+        stage: (raw.league && raw.league.stage) || null,
+        matchday: (raw.league && raw.league.matchday) || null,
+        venue: (raw.fixture && raw.fixture.venue && (raw.fixture.venue.name || raw.fixture.venue.city))
+          ? [raw.fixture.venue.name, raw.fixture.venue.city].filter(Boolean).join(', ')
+          : null,
         homeScore,
         awayScore,
         halfTimeScore: (htHome !== null && htAway !== null) ? { home: htHome, away: htAway } : null,
@@ -603,7 +643,15 @@
       homeLogo: resolveSafeClubCrest(homeName, raw.homeLogo || raw.homeTeam?.logo, true),
       awayLogo: resolveSafeClubCrest(awayName, raw.awayLogo || raw.awayTeam?.logo, false),
       competition: compMeta.name,
+      competitionId: compMeta.id || raw.competitionId || raw.leagueId || null,
+      competitionSlug: raw.competitionSlug || raw.leagueSlug || null,
       competitionMeta: compMeta,
+      season: raw.season || null,
+      seasonDisplay: raw.seasonDisplay || null,
+      round: raw.round || null,
+      stage: raw.stage || null,
+      matchday: raw.matchday || null,
+      venue: typeof raw.venue === 'string' ? raw.venue : (raw.venue && raw.venue.name ? raw.venue.name : null),
       homeScore: hScore,
       awayScore: aScore,
       halfTimeScore: htObj,
@@ -1190,11 +1238,65 @@
     `;
   }
 
+  function isCompetitionThemedTemplate(templateId, themeOverride) {
+    return Boolean(
+      COMPETITION_SPECIFIC_TEMPLATES[templateId] ||
+      (themeOverride && themeOverride !== 'auto')
+    );
+  }
+
   /**
-   * Generates deterministic vector SVG markup for any of the 7 templates and 4 export dimensions.
+   * Generates 1 or more deterministic vector SVG pages for Completed Results.
+   * Delegates competition-specific League Phase templates & explicit theme overrides to
+   * window.CompetitionThemeEngine (supporting kickoff-time grouping & adaptive multi-page pagination),
+   * while preserving all 7 core templates 100% identically.
+   */
+  function generateResultsGraphicPages(config = {}) {
+    const rawTpl = String(config.template || 'multi_competition_daily');
+    const themeOverride = config.themeOverride || 'auto';
+    if (isCompetitionThemedTemplate(rawTpl, themeOverride) && root.CompetitionThemeEngine && typeof root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages === 'function') {
+      const rawMatches = Array.isArray(config.matches) ? config.matches : [];
+      const completedMatches = rawMatches.filter(m =>
+        m && m.matchId && m.homeTeam && m.awayTeam &&
+        Number.isInteger(Number(m.homeScore)) && Number.isInteger(Number(m.awayScore)) &&
+        COMPLETED_STATUSES.includes(String(m.status || '').toUpperCase())
+      );
+      const first = completedMatches[0] || {};
+      return root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages({
+        mode: 'RESULTS',
+        template: rawTpl,
+        orientation: config.orientation || 'portrait_4_5',
+        themeOverride,
+        timezone: config.timezone || 'UTC',
+        date: config.date || getRelativeIsoDate(0),
+        headline: config.headline || '',
+        subtitle: config.subtitle !== undefined && config.subtitle !== 'ACROSS COMPETITIONS' ? config.subtitle : '',
+        season: config.season || '',
+        round: config.round || '',
+        matchday: config.matchday || '',
+        competitionId: config.competitionId ?? first.competitionId ?? first.competitionMeta?.id ?? null,
+        competitionSlug: config.competitionSlug || first.competitionSlug || '',
+        competitionName: config.competitionName || first.competition || '',
+        competitionMeta: config.competitionMeta || first.competitionMeta || null,
+        items: completedMatches,
+        inlineCrestMap: config.inlineCrestMap || {},
+        showVenues: config.showVenues === true
+      });
+    }
+    const single = generateResultsGraphicSvg(config);
+    return [{ ...single, pageNumber: 1, totalPages: 1 }];
+  }
+
+  /**
+   * Generates deterministic vector SVG markup for any of the 7 core templates or 3 competition-specific templates.
    * Uses ONLY actual verified text, scores, team names, and competitions. Never fabricates data.
    */
   function generateResultsGraphicSvg(config = {}) {
+    if (isCompetitionThemedTemplate(config.template, config.themeOverride) && root.CompetitionThemeEngine && typeof root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages === 'function') {
+      const pages = generateResultsGraphicPages(config);
+      const idx = Math.min(Math.max(0, Number(config.pageIndex || 0)), pages.length - 1);
+      return pages[idx] || pages[0];
+    }
     const templateId = GRAPHIC_TEMPLATES[config.template] ? config.template : 'multi_competition_daily';
     const dimKey = EXPORT_DIMENSIONS[config.orientation]
       ? config.orientation
@@ -1551,16 +1653,22 @@
   /**
    * Attempts CORS-safe image prefetch -> data URI cache so Canvas PNG export never fails with SecurityError.
    */
-  async function preloadCrestsAsInlineDataUris(matches = []) {
+  async function preloadCrestsAsInlineDataUris(matches = [], competitionLogoUrl = '') {
     const result = {};
     if (typeof root.fetch !== 'function' || typeof FileReader === 'undefined') {
       return result;
     }
 
     const uniquePairs = new Map();
+    if (competitionLogoUrl && /^https?:\/\//i.test(competitionLogoUrl)) {
+      uniquePairs.set('__COMP_LOGO__', competitionLogoUrl);
+    }
     for (const m of matches) {
       if (m.homeTeam && m.homeLogo && !uniquePairs.has(m.homeTeam)) uniquePairs.set(m.homeTeam, m.homeLogo);
       if (m.awayTeam && m.awayLogo && !uniquePairs.has(m.awayTeam)) uniquePairs.set(m.awayTeam, m.awayLogo);
+      if (!uniquePairs.has('__COMP_LOGO__') && m.competitionMeta && m.competitionMeta.logoUrl && /^https?:\/\//i.test(m.competitionMeta.logoUrl)) {
+        uniquePairs.set('__COMP_LOGO__', m.competitionMeta.logoUrl);
+      }
     }
 
     await Promise.allSettled(Array.from(uniquePairs.entries()).map(async ([teamName, logoUrl]) => {
@@ -1603,7 +1711,8 @@
    * Rasterizes the deterministic SVG graphic into a crisp full-resolution PNG data URL via HTML5 Canvas.
    */
   async function renderResultsGraphicPngDataUrl(config = {}) {
-    const inlineCrestMap = await preloadCrestsAsInlineDataUris(config.matches || []);
+    const compLogoUrl = (config.competitionMeta && config.competitionMeta.logoUrl) || '';
+    const inlineCrestMap = config.inlineCrestMap || await preloadCrestsAsInlineDataUris(config.matches || [], compLogoUrl);
     const rendered = generateResultsGraphicSvg({ ...config, inlineCrestMap });
 
     if (typeof document === 'undefined' || typeof Image === 'undefined') {
@@ -2349,9 +2458,13 @@
     const selectedMatches = getAdminSelectedVerifiedMatches();
     const dateIso = adminState.selectedDate || getRelativeIsoDate(0);
 
-    const rendered = generateResultsGraphicSvg({
+    const pages = generateResultsGraphicPages({
       template: adminState.template,
       orientation: adminState.orientation,
+      themeOverride: adminState.themeOverride,
+      timezone: adminState.timezone,
+      season: adminState.seasonOverride,
+      round: adminState.roundOverride,
       date: dateIso,
       headline: adminState.headline,
       subtitle: adminState.subtitle,
@@ -2359,6 +2472,10 @@
       competitionOrder: adminState.competitionOrder,
       matchOrderByComp: adminState.matchOrderByComp
     });
+
+    adminState.lastPages = pages;
+    if (adminState.activePageIndex >= pages.length) adminState.activePageIndex = 0;
+    const rendered = pages[adminState.activePageIndex] || pages[0];
 
     adminState.lastSvg = rendered.svg;
 
@@ -2578,10 +2695,15 @@
               </h4>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
                 <div>
-                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Graphic Template (7 Formats)</label>
+                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Graphic Template</label>
                   <select id="rc-admin-template-select" onchange="window.FootballResultsCentreEngine.adminSetTemplate(this.value)"
                     style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px;border-radius:8px;font-size:0.78rem;font-weight:700;">
-                    ${Object.values(GRAPHIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${adminState.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    <optgroup label="🏆 Competition-Specific League Phase">
+                      ${Object.values(COMPETITION_SPECIFIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${adminState.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    </optgroup>
+                    <optgroup label="Standard Results Templates">
+                      ${Object.values(GRAPHIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${adminState.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    </optgroup>
                   </select>
                 </div>
                 <div>
@@ -2590,6 +2712,27 @@
                     style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px;border-radius:8px;font-size:0.78rem;font-weight:700;">
                     ${Object.values(EXPORT_DIMENSIONS).map(d => `<option value="${escapeHtml(d.id)}" ${adminState.orientation === d.id ? 'selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}
                   </select>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+                <div>
+                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Colour Theme Override</label>
+                  <select id="rc-admin-theme-override" onchange="window.FootballResultsCentreEngine.adminSetThemeOverride(this.value)"
+                    style="width:100%;background:#0b1224;border:1px solid rgba(249,115,22,0.45);color:#ffffff;padding:8px;border-radius:8px;font-size:0.76rem;font-weight:700;">
+                    <option value="auto" ${adminState.themeOverride === 'auto' ? 'selected' : ''}>✨ Auto (Match Stable Competition ID)</option>
+                    ${root.CompetitionThemeEngine ? Object.values(root.CompetitionThemeEngine.COMPETITION_VISUAL_THEMES).map(th => `<option value="${escapeHtml(th.id)}" ${adminState.themeOverride === th.id ? 'selected' : ''}>${escapeHtml(th.label)}</option>`).join('') : ''}
+                  </select>
+                </div>
+                <div>
+                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Season / Matchday Override (Optional)</label>
+                  <div style="display:flex;gap:6px;">
+                    <input type="text" id="rc-admin-season-input" value="${escapeHtml(adminState.seasonOverride)}" placeholder="Auto Season"
+                      oninput="window.FootballResultsCentreEngine.adminSetSeasonRound(this.value, null)"
+                      style="width:48%;box-sizing:border-box;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:7px 8px;border-radius:8px;font-size:0.74rem;font-weight:700;">
+                    <input type="text" id="rc-admin-round-input" value="${escapeHtml(adminState.roundOverride)}" placeholder="Auto Round"
+                      oninput="window.FootballResultsCentreEngine.adminSetSeasonRound(null, this.value)"
+                      style="width:52%;box-sizing:border-box;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:7px 8px;border-radius:8px;font-size:0.74rem;font-weight:700;">
+                  </div>
                 </div>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -2747,7 +2890,7 @@
             <div style="background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.28);border-radius:14px;padding:16px;">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
                 <h4 style="margin:0;color:#ffffff;font-size:0.84rem;font-weight:900;text-transform:uppercase;letter-spacing:0.6px;">
-                  4. Live Results Graphic Preview (${rendered.width}×${rendered.height})
+                  4. Live Results Graphic Preview (${rendered.width}×${rendered.height}${adminState.lastPages.length > 1 ? ` · Page ${(adminState.activePageIndex || 0) + 1}/${adminState.lastPages.length}` : ''})
                 </h4>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button type="button" onclick="window.FootballResultsCentreEngine.adminRegenerateGraphic()" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">🔄 Regenerate</button>
@@ -2755,8 +2898,15 @@
                   <button type="button" ${selectedMatches.length === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadSvg()" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">⬇ SVG</button>
                 </div>
               </div>
+              ${adminState.lastPages.length > 1 ? `
+                <div style="display:flex;justify-content:center;align-items:center;gap:10px;margin-bottom:10px;">
+                  <button type="button" ${adminState.activePageIndex === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminSetResultsPage(${adminState.activePageIndex - 1})" class="btn btn-secondary" style="font-size:0.72rem;padding:4px 10px;">◀ Prev Page</button>
+                  <span style="font-size:0.75rem;font-weight:800;color:#7dd3fc;">Page ${adminState.activePageIndex + 1} of ${adminState.lastPages.length}</span>
+                  <button type="button" ${adminState.activePageIndex >= adminState.lastPages.length - 1 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminSetResultsPage(${adminState.activePageIndex + 1})" class="btn btn-secondary" style="font-size:0.72rem;padding:4px 10px;">Next Page ▶</button>
+                </div>
+              ` : ''}
               <div id="rc-admin-live-preview" style="background:#040812;border:1px solid rgba(148,163,184,0.2);border-radius:12px;padding:10px;display:flex;justify-content:center;align-items:center;overflow:hidden;">
-                <div style="width:100%;max-width:460px;max-height:560px;overflow:hidden;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,0.6);">
+                <div style="width:100%;max-width:460px;max-height:580px;overflow:auto;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,0.6);">
                   ${rendered.svg.replace('<svg ', '<svg style="width:100%;height:auto;display:block;" ')}
                 </div>
               </div>
@@ -2998,15 +3148,39 @@
   }
 
   function adminSetTemplate(templateId) {
-    if (!GRAPHIC_TEMPLATES[templateId]) return;
+    const tplObj = GRAPHIC_TEMPLATES[templateId] || COMPETITION_SPECIFIC_TEMPLATES[templateId];
+    if (!tplObj) return;
     adminState.template = templateId;
-    adminState.orientation = GRAPHIC_TEMPLATES[templateId].defaultOrientation || adminState.orientation;
+    adminState.orientation = tplObj.defaultOrientation || adminState.orientation;
+    adminState.activePageIndex = 0;
     renderAdminStudioDom();
   }
 
   function adminSetOrientation(orientationId) {
     if (!EXPORT_DIMENSIONS[orientationId]) return;
     adminState.orientation = orientationId;
+    adminState.activePageIndex = 0;
+    renderAdminStudioDom();
+  }
+
+  function adminSetThemeOverride(themeId) {
+    adminState.themeOverride = themeId || 'auto';
+    adminState.activePageIndex = 0;
+    renderAdminStudioDom();
+  }
+
+  function adminSetSeasonRound(seasonVal, roundVal) {
+    if (seasonVal !== null && seasonVal !== undefined) adminState.seasonOverride = String(seasonVal);
+    if (roundVal !== null && roundVal !== undefined) adminState.roundOverride = String(roundVal);
+    syncAdminPreviewAndCaption(false);
+    const previewEl = typeof document !== 'undefined' ? document.getElementById('rc-admin-live-preview') : null;
+    if (previewEl) {
+      previewEl.innerHTML = `<div style="width:100%;max-width:460px;max-height:580px;overflow:auto;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,0.6);">${adminState.lastSvg.replace('<svg ', '<svg style="width:100%;height:auto;display:block;" ')}</div>`;
+    }
+  }
+
+  function adminSetResultsPage(idx) {
+    adminState.activePageIndex = Math.max(0, Math.min(Number(idx) || 0, Math.max(0, (adminState.lastPages || []).length - 1)));
     renderAdminStudioDom();
   }
 
@@ -3066,6 +3240,11 @@
       const rendered = await renderResultsGraphicPngDataUrl({
         template: adminState.template,
         orientation: adminState.orientation,
+        themeOverride: adminState.themeOverride,
+        timezone: adminState.timezone,
+        season: adminState.seasonOverride,
+        round: adminState.roundOverride,
+        pageIndex: adminState.activePageIndex,
         date: adminState.selectedDate || getRelativeIsoDate(0),
         headline: adminState.headline,
         subtitle: adminState.subtitle,
@@ -3110,6 +3289,11 @@
     const rendered = await renderResultsGraphicPngDataUrl({
       template: adminState.template,
       orientation: adminState.orientation,
+      themeOverride: adminState.themeOverride,
+      timezone: adminState.timezone,
+      season: adminState.seasonOverride,
+      round: adminState.roundOverride,
+      pageIndex: adminState.activePageIndex,
       date: dateIso,
       headline: adminState.headline,
       subtitle: adminState.subtitle,
@@ -3294,9 +3478,11 @@
   const api = {
     SUPPORTED_COMPETITIONS,
     GRAPHIC_TEMPLATES,
+    COMPETITION_SPECIFIC_TEMPLATES,
     EXPORT_DIMENSIONS,
     STATUS_META,
     TIMEZONE_OPTIONS,
+    themes: root.CompetitionThemeEngine || null,
 
     // Verification Engine
     normalizeMatchStatusCode,
@@ -3311,6 +3497,7 @@
     // Data & Graphic Generators
     fetchResultsForDate,
     groupMatchesForGraphic,
+    generateResultsGraphicPages,
     generateResultsGraphicSvg,
     renderResultsGraphicPngDataUrl,
     generateResultsCaption,
@@ -3340,6 +3527,9 @@
     adminMoveMatch,
     adminSetTemplate,
     adminSetOrientation,
+    adminSetThemeOverride,
+    adminSetSeasonRound,
+    adminSetResultsPage,
     adminSetHeadline,
     adminSetSubtitle,
     adminSetCaption,

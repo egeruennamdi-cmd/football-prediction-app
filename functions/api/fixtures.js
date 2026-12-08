@@ -248,6 +248,44 @@ function extractEspnHalfTimeScore(comp, homeTeamId, awayTeamId, statusShort) {
 }
 
 /**
+ * Parses official provider-supplied round/stage strings into structured
+ * { stage, matchday, round } WITHOUT EVER fabricating matchday numbers.
+ */
+function parseStructuredRoundMetadata(rawRound, rawStage) {
+  const cleanRound = String(rawRound || '').trim();
+  const cleanStage = String(rawStage || '').trim();
+  const combined = cleanRound || cleanStage;
+
+  let stage = null;
+  let matchday = null;
+
+  const inspect = `${cleanStage} | ${cleanRound}`;
+  if (/league\s*(phase|stage)/i.test(inspect)) stage = 'League Phase';
+  else if (/knockout\s*(round\s*)?play[-\s]?offs?/i.test(inspect)) stage = 'Knockout Round Playoffs';
+  else if (/round\s*of\s*16|rd\s*of\s*16/i.test(inspect)) stage = 'Round of 16';
+  else if (/quarter[-\s]?finals?/i.test(inspect)) stage = 'Quarter-Finals';
+  else if (/semi[-\s]?finals?/i.test(inspect)) stage = 'Semi-Finals';
+  else if (/\bfinal\b/i.test(inspect) && !/semi|quarter/i.test(inspect)) stage = 'Final';
+  else if (/group\s*stage/i.test(inspect)) stage = 'Group Stage';
+  else if (/qualif/i.test(inspect)) stage = 'Qualifying';
+  else if (cleanStage && !/^(standard|regular season)$/i.test(cleanStage)) stage = cleanStage;
+
+  // Extract official matchday number ONLY when explicitly present in provider string
+  const mdMatch = cleanRound.match(/(?:matchday|matchweek|round|league\s*stage|league\s*phase|regular\s*season|group\s*[a-z]?)[\s\-:#]*(\d{1,2})\b/i);
+  if (mdMatch && mdMatch[1]) {
+    matchday = `Matchday ${Number(mdMatch[1])}`;
+  } else if (/^\d{1,2}$/.test(cleanRound)) {
+    matchday = `Matchday ${Number(cleanRound)}`;
+  }
+
+  return {
+    stage,
+    matchday,
+    round: combined || null
+  };
+}
+
+/**
  * Converts an ESPN Soccer Event into the exact canonical API-Sports v3 fixture shape.
  */
 export function convertEspnEventToCanonicalFixture(event, leagueConfig, leaguePayloadMeta = {}) {
@@ -295,6 +333,7 @@ export function convertEspnEventToCanonicalFixture(event, leagueConfig, leaguePa
     ? seasonTypeName
     : '';
   const officialRound = weekNum || eventNote || compTypeStage || stageLabel || null;
+  const structuredMeta = parseStructuredRoundMetadata(officialRound, stageLabel || compTypeStage);
 
   return {
     fixture: {
@@ -317,7 +356,9 @@ export function convertEspnEventToCanonicalFixture(event, leagueConfig, leaguePa
       logo: leagueLogo,
       season: seasonYear,
       seasonDisplay,
-      round: officialRound
+      round: structuredMeta.round,
+      stage: structuredMeta.stage,
+      matchday: structuredMeta.matchday
     },
     teams: {
       home: {
@@ -796,11 +837,26 @@ async function fetchLeagueFixturesSchedule({ leagueParam, rangeMode, fromParam, 
 
     if (primaryFx.status === 'fulfilled' && primaryFx.value.ok) {
       primarySucceeded = true;
-      fixtures = primaryFx.value.response;
+      fixtures = primaryFx.value.response.map(fx => {
+        if (!fx || !fx.league) return fx;
+        const parsed = parseStructuredRoundMetadata(fx.league.round, null);
+        return {
+          ...fx,
+          league: {
+            ...fx.league,
+            slug: fx.league.slug || lgConfig.slug || null,
+            seasonDisplay: fx.league.seasonDisplay || `${seasonYear}-${String(Number(seasonYear) + 1).slice(-2)}`,
+            stage: fx.league.stage || parsed.stage,
+            matchday: fx.league.matchday || parsed.matchday
+          }
+        };
+      });
       diag.httpStatus = primaryFx.value.httpStatus;
       diag.paging = primaryFx.value.paging;
       competitionMeta.season = Number(seasonYear);
       competitionMeta.seasonDisplay = `${seasonYear}-${String(Number(seasonYear) + 1).slice(-2)}`;
+      competitionMeta.stage = fixtures.find(f => f.league?.stage)?.league?.stage || null;
+      competitionMeta.matchday = fixtures.find(f => f.league?.matchday)?.league?.matchday || null;
 
       if (roundsRes.status === 'fulfilled' && roundsRes.value.ok) {
         try {
@@ -843,6 +899,18 @@ async function fetchLeagueFixturesSchedule({ leagueParam, rangeMode, fromParam, 
       )).sort();
       competitionMeta.calendarDates = calendarDays;
 
+      // Capture structured tournament stages from list-based UEFA calendars (League Phase, Knockouts, etc.)
+      const listStages = [];
+      for (const calItem of rawCalendar) {
+        if (calItem && typeof calItem === 'object' && Array.isArray(calItem.entries)) {
+          for (const entry of calItem.entries) {
+            if (entry && entry.label) listStages.push(String(entry.label).trim());
+          }
+        }
+      }
+      competitionMeta.availableStages = Array.from(new Set(listStages));
+      competitionMeta.stage = lgMeta.season?.type?.name || null;
+
       // Determine exact single dates to fetch from calendar (bounded <= 10 subrequests!)
       let datesToFetch = [];
       if (win.mode === 'matchweek' && calendarDays.length > 0) {
@@ -854,6 +922,16 @@ async function fetchLeagueFixturesSchedule({ leagueParam, rangeMode, fromParam, 
           datesToFetch = upcomingCal.filter(d => d <= clusterEnd).slice(0, 8);
           win.from = datesToFetch[0];
           win.to = datesToFetch[datesToFetch.length - 1];
+        }
+      } else if (win.mode === 'matchweek' && calendarDays.length === 0 && Array.isArray(baseJson.events) && baseJson.events.length > 0) {
+        // For list-calendar UEFA tournaments (UEL/UECL/UCL), baseJson.events already holds the active matchday slate!
+        const baseEventDates = Array.from(new Set(
+          baseJson.events.map(ev => formatDateInTimezone(ev.date, safeTimezone)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        )).sort();
+        if (baseEventDates.length > 0) {
+          win.from = baseEventDates[0];
+          win.to = baseEventDates[baseEventDates.length - 1];
+          datesToFetch = baseEventDates.slice(0, 6);
         }
       } else if (calendarDays.length > 0) {
         // Include ±1 day around [win.from, win.to] for timezone boundary accuracy
