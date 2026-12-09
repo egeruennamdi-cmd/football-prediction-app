@@ -747,15 +747,18 @@
           <a href="/" onclick="window.navigateTo('/'); return false;" style="color: var(--primary); text-decoration: none;">Home</a> › AI Scout
         </div>
         <h2 class="view-panel-title" style="font-family: var(--font-display); font-size: 1.8rem; font-weight: 900; color: var(--text-primary); margin: 0;">
-          🤖 DeepPredict AI Scout Workspace
+          🤖 DeepPredict AI Scout — Continuous Future Fixtures Discovery Engine
         </h2>
         <p style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 4px;">
-          Conversational match intelligence. Ask any question about today's fixtures, statistical edges, or tactical matchups.
+          Forward-looking persistent fixture discovery, automated 15-minute Cloudflare background scouting across all monitored competitions, and conversational tactical intelligence.
         </p>
         <div id="scout-usage-badge" style="display: inline-flex; align-items: center; margin-top: 6px;"></div>
       </div>
 
-      <div class="glass-card" style="padding: 24px; border-radius: var(--radius-lg); border: 1px solid rgba(59, 130, 246, 0.3); min-height: 480px; display: flex; flex-direction: column; justify-content: space-between;">
+      <!-- Persistent Continuous Future Fixtures Discovery Dashboard -->
+      <div id="ai-scout-continuous-discovery-root"></div>
+
+      <div class="glass-card" style="padding: 24px; border-radius: var(--radius-lg); border: 1px solid rgba(59, 130, 246, 0.3); min-height: 440px; display: flex; flex-direction: column; justify-content: space-between;">
         <!-- Chat History -->
         <div id="ai-scout-chat-history" style="flex-grow: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px;">
           <!-- Welcome Message -->
@@ -792,6 +795,10 @@
         </form>
       </div>
     `;
+
+    if (typeof window !== 'undefined' && window.AiScoutDiscoveryEngine && typeof window.AiScoutDiscoveryEngine.mountWorkspace === 'function') {
+      window.AiScoutDiscoveryEngine.mountWorkspace('ai-scout-continuous-discovery-root');
+    }
 
     if (typeof window !== 'undefined' && window.Entitlements && typeof window.Entitlements.renderUsageBadge === 'function') {
       window.Entitlements.renderUsageBadge('scout', 'scout-usage-badge');

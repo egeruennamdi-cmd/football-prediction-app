@@ -1,0 +1,14 @@
+{
+  "name": "deeppredictbet-ai-scout-cron",
+  "main": "worker.js",
+  "compatibility_date": "2026-08-07",
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "USERS_KV",
+      "id": "c24f3ae03abd42788257bec2f7d3c065"
+    }
+  ]
+}

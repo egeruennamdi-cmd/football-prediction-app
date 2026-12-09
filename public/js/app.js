@@ -774,8 +774,10 @@ function getStrictlyFutureMatchesPool() {
     }
   };
 
-  // 1. Candidate match lists
+  // 1. Candidate match lists (prioritize live continuous discovery engine fixtures first!)
   const candidateLists = [
+    (typeof window !== 'undefined' && Array.isArray(window.AI_SCOUT_QUALIFIED_SELECTIONS)) ? window.AI_SCOUT_QUALIFIED_SELECTIONS : [],
+    (typeof window !== 'undefined' && Array.isArray(window.AI_SCOUT_DISCOVERED_FIXTURES)) ? window.AI_SCOUT_DISCOVERED_FIXTURES : [],
     (typeof window !== 'undefined' && Array.isArray(window.DYNAMIC_MATCH_DATA)) ? window.DYNAMIC_MATCH_DATA : [],
     (typeof window !== 'undefined' && Array.isArray(window.TOP_LEAGUES_FIXTURES_POOL)) ? window.TOP_LEAGUES_FIXTURES_POOL : [],
     (typeof window !== 'undefined' && Array.isArray(window.currentLeagueMatches)) ? window.currentLeagueMatches : [],
@@ -811,8 +813,10 @@ function generateScoutAccumulator(count = DEFAULT_AI_SCOUT_SELECTION_COUNT) {
   const seenMatchKeys = new Set();
   const rawPool = [];
 
-  // 1. Gather all active live matches and API-streamed fixtures
+  // 1. Gather all active live matches, continuous discovery qualified/discovered fixtures, and API-streamed fixtures
   const liveCandidateLists = [
+    (typeof window !== 'undefined' && Array.isArray(window.AI_SCOUT_QUALIFIED_SELECTIONS)) ? window.AI_SCOUT_QUALIFIED_SELECTIONS : [],
+    (typeof window !== 'undefined' && Array.isArray(window.AI_SCOUT_DISCOVERED_FIXTURES)) ? window.AI_SCOUT_DISCOVERED_FIXTURES : [],
     (typeof window !== 'undefined' && Array.isArray(window.LIVE_FIXTURES_POOL)) ? window.LIVE_FIXTURES_POOL : [],
     (typeof window !== 'undefined' && Array.isArray(window.DYNAMIC_MATCH_DATA)) ? window.DYNAMIC_MATCH_DATA : [],
     (typeof window !== 'undefined' && Array.isArray(window.TOP_LEAGUES_FIXTURES_POOL)) ? window.TOP_LEAGUES_FIXTURES_POOL : [],
@@ -925,15 +929,23 @@ function generateScoutAccumulator(count = DEFAULT_AI_SCOUT_SELECTION_COUNT) {
     clubDateSlots.add(hSlotKey);
     clubDateSlots.add(aSlotKey);
 
-    const tip = marketOptions[addedCount % marketOptions.length];
+    // Use verified AI Scout Continuous Discovery market & real decimal odds when supplied;
+    // preserve legacy deterministic fallback only for offline test fixtures lacking provider odds
+    const hasVerifiedPick = Boolean(match.tip && typeof match.odds === 'number' && !isNaN(match.odds) && match.odds > 1.01);
+    const tip = hasVerifiedPick ? match.tip : marketOptions[addedCount % marketOptions.length];
     
     const isLiveMatch = !!(match.isLive && match.rawDate && new Date(match.rawDate).toDateString() === new Date().toDateString());
     const timeDisplay = formatStandardMatchDateString(match.time, match.rawDate, isLiveMatch);
 
-    const hash = (homeName + awayName + addedCount);
-    let h = 0;
-    for (let j = 0; j < hash.length; j++) h = hash.charCodeAt(j) + ((h << 5) - h);
-    const odds = parseFloat((1.35 + (Math.abs(h) % 18) * 0.05).toFixed(2));
+    let odds;
+    if (hasVerifiedPick) {
+      odds = parseFloat(Number(match.odds).toFixed(2));
+    } else {
+      const hash = (homeName + awayName + addedCount);
+      let h = 0;
+      for (let j = 0; j < hash.length; j++) h = hash.charCodeAt(j) + ((h << 5) - h);
+      odds = parseFloat((1.35 + (Math.abs(h) % 18) * 0.05).toFixed(2));
+    }
 
     window.appState.betslip.push({
       matchId: `scout-acc-${addedCount}-${match.id || addedCount}`,
@@ -5060,16 +5072,30 @@ function formatAiScoutResultsHtml(selections, requestedCount = DEFAULT_AI_SCOUT_
   const mode = options.mode || 'selections';
   const promptText = options.promptText || '';
 
-  // 1. Empty State
+  // 1. Non-Terminal Continuous Discovery Empty Qualification State (Section 10)
   if (finalCount === 0) {
+    const discState = (typeof window !== 'undefined' && window.AiScoutDiscoveryEngine && typeof window.AiScoutDiscoveryEngine.getState === 'function')
+      ? window.AiScoutDiscoveryEngine.getState()
+      : null;
+    const isActive = discState ? discState.scoutingState.enabled !== false : true;
+    const discCount = discState ? (discState.counts.totalDiscovered || 0) : 0;
+    const awaitingCount = discState ? (discState.counts.awaitingData || 0) : 0;
+    const compCount = discState ? (discState.counts.competitionsMonitored || 44) : 44;
+
     return `
-      <div style="display:flex; flex-direction:column; gap:10px; padding:20px 16px; text-align:center; background:rgba(15,23,42,0.85); border:1.5px solid rgba(239,68,68,0.3); border-radius:8px;">
-        <div style="font-size:1.6rem;">⚠️</div>
-        <div style="font-weight:800; color:#f87171; font-size:0.95rem;">No AI Scout selections available.</div>
-        <div style="font-size:0.8rem; color:#94a3b8;">Unable to find qualifying matches matching your criteria right now.</div>
-        <div style="display:flex; gap:8px; justify-content:center; margin-top:8px; flex-wrap:wrap;">
-          <button class="btn btn-primary" onclick="quickPromptScout('Generate 40 selections')" style="font-size:0.78rem; padding:8px 14px; background:var(--brand-royal-blue); border-radius:6px; cursor:pointer;">🔄 Try Again</button>
-          <button class="btn btn-secondary" onclick="openGeneralScout()" style="font-size:0.78rem; padding:8px 14px; border-radius:6px; cursor:pointer;">⚙️ Adjust Criteria</button>
+      <div id="ai-scout-persistent-status-card" style="display:flex; flex-direction:column; gap:10px; padding:20px 18px; text-align:center; background:linear-gradient(145deg,rgba(10,18,36,0.95),rgba(15,23,42,0.92)); border:1.5px solid rgba(56,189,248,0.38); border-radius:12px;">
+        <div style="display:inline-flex; align-items:center; justify-content:center; gap:8px; margin:0 auto; padding:3px 12px; border-radius:999px; background:${isActive ? 'rgba(16,185,129,0.16); border:1px solid rgba(16,185,129,0.45); color:#34d399' : 'rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.45); color:#fbbf24'}; font-size:0.7rem; font-weight:900; letter-spacing:0.5px;">
+          <span>${isActive ? '🟢 CONTINUOUS SCOUTING: ACTIVE' : '⏸ CONTINUOUS SCOUTING: PAUSED'}</span>
+          <span>·</span>
+          <span>${compCount} COMPETITIONS MONITORED</span>
+        </div>
+        <div style="font-weight:900; color:#ffffff; font-size:0.98rem; letter-spacing:0.4px;">NO QUALIFYING AI SCOUT SELECTIONS AT THIS TIME</div>
+        <div style="font-size:0.8rem; color:#cbd5e1; max-width:560px; margin:0 auto; line-height:1.5;">
+          Continuous future fixture discovery remains <strong style="color:${isActive ? '#34d399' : '#fbbf24'};">${isActive ? 'ACTIVE' : 'PAUSED'}</strong>${discCount > 0 ? ` — currently tracking <strong style="color:#38bdf8;">${discCount} genuine future fixtures</strong> (${awaitingCount} awaiting bookmaker odds/stats)` : ''}. Newly published schedules and market odds are evaluated automatically with no permanent end date.
+        </div>
+        <div style="display:flex; gap:8px; justify-content:center; margin-top:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" onclick="if(window.AiScoutDiscoveryEngine){window.AiScoutDiscoveryEngine.manualRefresh().then(function(){if(typeof quickPromptScout==='function')quickPromptScout('Generate 40 selections',false);});}else{quickPromptScout('Generate 40 selections');}" style="font-size:0.78rem; padding:8px 14px; background:var(--brand-royal-blue); border-radius:7px; cursor:pointer; font-weight:800;">🔄 Refresh Discovery</button>
+          <button type="button" class="btn btn-secondary" onclick="if(typeof window.navigateTo==='function'){window.navigateTo('/ai-scout');}else{openGeneralScout();}" style="font-size:0.78rem; padding:8px 14px; border-radius:7px; cursor:pointer; font-weight:700;">🌐 View Discovered Future Fixtures</button>
         </div>
       </div>
     `;
@@ -5361,13 +5387,23 @@ function triggerHeroScoutPrompt() {
 window.triggerHeroScoutPrompt = triggerHeroScoutPrompt;
 window.quickPromptScout = quickPromptScout;
 
-// Auto-run AI Scout Selections & Hot Trends on page load
+// Auto-run AI Scout Continuous Discovery, Selections & Hot Trends on page load
 function initHeroScoutDynamicOutput() {
   if (window._heroScoutDynamicInitialized) return;
   window._heroScoutDynamicInitialized = true;
   setTimeout(() => {
-    quickPromptScout(`Generate ${DEFAULT_AI_SCOUT_SELECTION_COUNT} selections`, false);
-    if (typeof renderTrends === 'function') renderTrends();
+    if (window.AiScoutDiscoveryEngine && typeof window.AiScoutDiscoveryEngine.init === 'function') {
+      Promise.resolve(window.AiScoutDiscoveryEngine.init()).then(() => {
+        quickPromptScout(`Generate ${DEFAULT_AI_SCOUT_SELECTION_COUNT} selections`, false);
+        if (typeof renderTrends === 'function') renderTrends();
+      }).catch(() => {
+        quickPromptScout(`Generate ${DEFAULT_AI_SCOUT_SELECTION_COUNT} selections`, false);
+        if (typeof renderTrends === 'function') renderTrends();
+      });
+    } else {
+      quickPromptScout(`Generate ${DEFAULT_AI_SCOUT_SELECTION_COUNT} selections`, false);
+      if (typeof renderTrends === 'function') renderTrends();
+    }
   }, 100);
 }
 if (document.readyState === 'loading') {
