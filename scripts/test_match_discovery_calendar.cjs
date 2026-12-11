@@ -364,6 +364,7 @@ async function run() {
         country: 'Italy',
         rawStatus: st,
         scoutingStatus: ['FT', 'AET', 'PEN'].includes(st) ? 'COMPLETED' : 'AWAITING_DATA',
+        scores: ['FT', 'AET', 'PEN', 'LIVE', 'HT'].includes(st) ? { home: 2, away: 1, halfTimeHome: 1, halfTimeAway: 0 } : null,
         kickoffAt: fut,
         homeTeam: { name: `Home${i}` },
         awayTeam: { name: `Away${i}` }

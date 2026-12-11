@@ -1196,8 +1196,16 @@ export async function runContinuousDiscoveryCycle(env, options = {}) {
       delete fixturesMap[fid];
       continue;
     }
-    if (rec.scoutingStatus !== SCOUT_STATUS.COMPLETED && Number.isFinite(koMs) && koMs < nowMs - 4 * 3600 * 1000 && rec.rawStatus !== 'LIVE' && rec.rawStatus !== 'HT') {
+    if (rec.scoutingStatus !== SCOUT_STATUS.COMPLETED && Number.isFinite(koMs) && koMs < nowMs - 4 * 3600 * 1000) {
       rec.scoutingStatus = SCOUT_STATUS.COMPLETED;
+      // Clear stale unrefreshed LIVE/HT ghost flag if kickoff was >4h ago and provider hasn't returned an active live update
+      if (rec.rawStatus === 'LIVE' || rec.rawStatus === 'HT') {
+        const lastUpMs = Date.parse(rec.lastUpdatedAt || '');
+        if (!Number.isFinite(lastUpMs) || (nowMs - lastUpMs) > 45 * 60000) {
+          rec.rawStatus = 'FT';
+          rec.displayStatus = CALENDAR_DISPLAY_STATUS.FULL_TIME;
+        }
+      }
       rec.lastUpdatedAt = nowIso;
       continue;
     }
@@ -1544,7 +1552,9 @@ function isLiveCalendarEligible(rec) {
 
 function isCompletedCalendarEligible(rec) {
   if (!rec) return false;
-  return classifyCalendarStatus(rec.rawStatus).isCompleted;
+  if (!classifyCalendarStatus(rec.rawStatus).isCompleted) return false;
+  // Require verified numeric final scores (never show scoreless legacy records in Completed Results!)
+  return Boolean(rec.scores && Number.isFinite(rec.scores.home) && Number.isFinite(rec.scores.away));
 }
 
 function isDisruptedCalendarEligible(rec) {
