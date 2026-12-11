@@ -14,18 +14,28 @@ import {
   computeDiscoveryCounts,
   computeCalendarTabCounts
 } from '../../functions/api/scout/_discoveryEngine.js';
+import {
+  syncTopTipsSnapshotsAndSettlement,
+  readTopTipsState
+} from '../../functions/api/toptips/_topTipsEngine.js';
 
 export default {
   /**
    * Persistent Cloudflare Cron Trigger (runs every 15 minutes 24/7 with zero browser dependency)
-   * Continuously synchronises both AI Scout and Match Discovery & Live Calendar across 92+ competitions.
+   * Continuously synchronises AI Scout, Match Discovery & Live Calendar, AND Top Tips Algorithmic Tracker
+   * (DP-v3.4 qualification, immutable publication snapshots, and automatic verified settlement) across 92+ competitions.
    */
   async scheduled(event, env, ctx) {
     const work = runContinuousDiscoveryCycle(env, {
       trigger: 'CRON',
       includeDeepHorizon: true,
       batchSize: 12
-    }).then(res => {
+    }).then(async (res) => {
+      let ttMeta = null;
+      if (!res.skipped) {
+        const ttSync = await syncTopTipsSnapshotsAndSettlement(env, { trigger: 'CRON' });
+        ttMeta = ttSync.meta;
+      }
       console.log('[AI Scout Cron]', JSON.stringify({
         cron: event && event.cron ? event.cron : '*/15 * * * *',
         skipped: Boolean(res.skipped),
@@ -33,7 +43,12 @@ export default {
         totalDiscovered: res.counts && res.counts.totalDiscovered,
         qualified: res.counts && res.counts.qualified,
         awaitingData: res.counts && res.counts.awaitingData,
-        furthestDiscoveredDate: res.config && res.config.furthestDiscoveredDate
+        furthestDiscoveredDate: res.config && res.config.furthestDiscoveredDate,
+        topTipsSync: ttMeta ? {
+          newlyPublished: ttMeta.newlyPublished,
+          newlySettled: ttMeta.newlySettled,
+          totalSettled: ttMeta.totalSettledEver
+        } : null
       }));
     }).catch(err => {
       console.error('[AI Scout Cron] Cycle error:', err && err.message ? err.message : err);
@@ -52,7 +67,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/health' || url.pathname === '/') {
-      const state = await readDiscoveryState(env && env.USERS_KV ? env.USERS_KV : null);
+      const [state, ttState] = await Promise.all([
+        readDiscoveryState(env && env.USERS_KV ? env.USERS_KV : null),
+        readTopTipsState(env && env.USERS_KV ? env.USERS_KV : null)
+      ]);
       const counts = computeDiscoveryCounts(state.fixturesMap, state.registrySnapshot);
       const tabCounts = computeCalendarTabCounts(state.fixturesMap);
       return new Response(JSON.stringify({
@@ -65,7 +83,13 @@ export default {
         furthestDiscoveredDate: state.config.furthestDiscoveredDate,
         furthestCalendarDate: state.config.furthestCalendarDate,
         counts,
-        tabCounts
+        tabCounts,
+        topTipsSummary: {
+          modelVersion: 'DP-v3.4',
+          activeSnapshots: Object.keys(ttState.snapshotsMap || {}).length,
+          settledTotal: Object.keys(ttState.settledMap || {}).length,
+          lastSyncedAt: ttState.meta?.lastSyncedAt || null
+        }
       }), {
         status: 200,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }

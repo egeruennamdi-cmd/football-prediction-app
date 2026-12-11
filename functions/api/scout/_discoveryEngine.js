@@ -1009,7 +1009,14 @@ function selectRollingFutureDatesFromCalendar(calendarArr, todayIso, includeDeep
  */
 export async function runContinuousDiscoveryCycle(env, options = {}) {
   const kv = env && env.USERS_KV ? env.USERS_KV : null;
-  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const rawFetch = options.fetchImpl || globalThis.fetch;
+  const fetchImpl = (url, init = {}) => {
+    if (options.fetchImpl) return rawFetch(url, init);
+    const sig = (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function')
+      ? AbortSignal.timeout(25000)
+      : undefined;
+    return rawFetch(url, sig ? { ...init, signal: sig } : init);
+  };
   const nowDate = options.now ? new Date(options.now) : new Date();
   const nowIso = nowDate.toISOString();
   const todayIso = nowIso.slice(0, 10);
