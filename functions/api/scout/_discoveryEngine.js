@@ -57,55 +57,152 @@ export const DISCOVERY_HORIZONS = [
   { id: 'all',         label: 'All Available Future Events', maxDays: null, mode: 'all' }
 ];
 
-// Synchronised with Universal Competition Registry (Top Leagues — Elite + Country Directory A-Z)
+// 10 Authoritative Match Display Status Categories (Section 5)
+export const CALENDAR_DISPLAY_STATUS = {
+  UPCOMING: 'UPCOMING',
+  LIVE: 'LIVE',
+  HALF_TIME: 'HALF-TIME',
+  FULL_TIME: 'FULL-TIME',
+  AFTER_EXTRA_TIME: 'AFTER EXTRA TIME',
+  PENALTIES: 'PENALTIES',
+  POSTPONED: 'POSTPONED',
+  CANCELLED: 'CANCELLED',
+  SUSPENDED: 'SUSPENDED',
+  ABANDONED: 'ABANDONED'
+};
+
+export function classifyCalendarStatus(rawStatus) {
+  const code = String(rawStatus || 'NS').toUpperCase().trim();
+  if (code === 'FT' || code === 'FULL-TIME' || code === 'FULL_TIME') {
+    return { tab: 'COMPLETED', displayStatus: CALENDAR_DISPLAY_STATUS.FULL_TIME, shortCode: 'FT', isUpcomingEligible: false, isLive: false, isCompleted: true, isDisrupted: false };
+  }
+  if (code === 'AET' || code === 'AFTER EXTRA TIME') {
+    return { tab: 'COMPLETED', displayStatus: CALENDAR_DISPLAY_STATUS.AFTER_EXTRA_TIME, shortCode: 'AET', isUpcomingEligible: false, isLive: false, isCompleted: true, isDisrupted: false };
+  }
+  if (code === 'PEN' || code === 'PENALTIES') {
+    return { tab: 'COMPLETED', displayStatus: CALENDAR_DISPLAY_STATUS.PENALTIES, shortCode: 'PEN', isUpcomingEligible: false, isLive: false, isCompleted: true, isDisrupted: false };
+  }
+  if (code === 'HT' || code === 'BT' || code === 'HALF-TIME' || code === 'HALFTIME') {
+    return { tab: 'LIVE', displayStatus: CALENDAR_DISPLAY_STATUS.HALF_TIME, shortCode: 'HT', isUpcomingEligible: false, isLive: true, isCompleted: false, isDisrupted: false };
+  }
+  if (code === 'LIVE' || code === '1H' || code === '2H' || code === 'ET' || code === 'P' || code === 'IN_PLAY') {
+    return { tab: 'LIVE', displayStatus: CALENDAR_DISPLAY_STATUS.LIVE, shortCode: 'LIVE', isUpcomingEligible: false, isLive: true, isCompleted: false, isDisrupted: false };
+  }
+  if (code === 'PST' || code === 'POSTPONED') {
+    return { tab: 'DISRUPTED', displayStatus: CALENDAR_DISPLAY_STATUS.POSTPONED, shortCode: 'PST', isUpcomingEligible: false, isLive: false, isCompleted: false, isDisrupted: true };
+  }
+  if (code === 'CANC' || code === 'CANCELLED' || code === 'CANCELED') {
+    return { tab: 'DISRUPTED', displayStatus: CALENDAR_DISPLAY_STATUS.CANCELLED, shortCode: 'CANC', isUpcomingEligible: false, isLive: false, isCompleted: false, isDisrupted: true };
+  }
+  if (code === 'SUSP' || code === 'SUSPENDED') {
+    return { tab: 'DISRUPTED', displayStatus: CALENDAR_DISPLAY_STATUS.SUSPENDED, shortCode: 'SUSP', isUpcomingEligible: false, isLive: false, isCompleted: false, isDisrupted: true };
+  }
+  if (code === 'ABD' || code === 'ABANDONED') {
+    return { tab: 'DISRUPTED', displayStatus: CALENDAR_DISPLAY_STATUS.ABANDONED, shortCode: 'ABD', isUpcomingEligible: false, isLive: false, isCompleted: false, isDisrupted: true };
+  }
+  // NS / TBD / UPCOMING
+  return { tab: 'UPCOMING', displayStatus: CALENDAR_DISPLAY_STATUS.UPCOMING, shortCode: code === 'TBD' ? 'TBD' : 'NS', isUpcomingEligible: true, isLive: false, isCompleted: false, isDisrupted: false };
+}
+
+// Synchronised with Universal Competition Registry (🏆 Top Leagues — Elite + 🌐 Country Directory A-Z)
+// Covers all 92 live provider-operational competitions across domestic leagues, lower divisions, cups & international tournaments.
 // Dynamic list: never hardcoded as a ceiling — any additional live provider competition can be registered via config.
 export const DEFAULT_MONITORED_COMPETITIONS = [
-  // Top 5 European Leagues & 2nd Divisions
-  { apiId: 39,  slug: 'eng.1',            name: 'Premier League',          country: 'England',      tier: 'ELITE_TOP_LEAGUE', priority: 1,  avgGoals: 2.86 },
-  { apiId: 140, slug: 'esp.1',            name: 'LaLiga',                  country: 'Spain',        tier: 'ELITE_TOP_LEAGUE', priority: 2,  avgGoals: 2.61 },
-  { apiId: 135, slug: 'ita.1',            name: 'Serie A',                 country: 'Italy',        tier: 'ELITE_TOP_LEAGUE', priority: 3,  avgGoals: 2.64 },
-  { apiId: 78,  slug: 'ger.1',            name: 'Bundesliga',              country: 'Germany',      tier: 'ELITE_TOP_LEAGUE', priority: 4,  avgGoals: 3.12 },
-  { apiId: 61,  slug: 'fra.1',            name: 'Ligue 1',                 country: 'France',       tier: 'ELITE_TOP_LEAGUE', priority: 5,  avgGoals: 2.74 },
-  { apiId: 2,   slug: 'uefa.champions',   name: 'UEFA Champions League',   country: 'Europe',       tier: 'CONTINENTAL',      priority: 6,  avgGoals: 3.05 },
-  { apiId: 3,   slug: 'uefa.europa',      name: 'UEFA Europa League',      country: 'Europe',       tier: 'CONTINENTAL',      priority: 7,  avgGoals: 2.84 },
-  { apiId: 848, slug: 'uefa.europa.conf', name: 'UEFA Conference League',  country: 'Europe',       tier: 'CONTINENTAL',      priority: 8,  avgGoals: 2.78 },
-  { apiId: 40,  slug: 'eng.2',            name: 'Championship',            country: 'England',      tier: 'TIER_2',           priority: 9,  avgGoals: 2.68 },
-  { apiId: 136, slug: 'ita.2',            name: 'Serie B',                 country: 'Italy',        tier: 'TIER_2',           priority: 10, avgGoals: 2.48 },
-  { apiId: 141, slug: 'esp.2',            name: 'LaLiga 2',                country: 'Spain',        tier: 'TIER_2',           priority: 11, avgGoals: 2.34 },
-  { apiId: 79,  slug: 'ger.2',            name: '2. Bundesliga',           country: 'Germany',      tier: 'TIER_2',           priority: 12, avgGoals: 2.96 },
-  { apiId: 62,  slug: 'fra.2',            name: 'Ligue 2',                 country: 'France',       tier: 'TIER_2',           priority: 13, avgGoals: 2.42 },
-  // Major European, Middle East, Africa, Americas & Asia Competitions
-  { apiId: 94,  slug: 'por.1',            name: 'Primeira Liga',           country: 'Portugal',     tier: 'ELITE_TOP_LEAGUE', priority: 14, avgGoals: 2.72 },
-  { apiId: 88,  slug: 'ned.1',            name: 'Eredivisie',              country: 'Netherlands',  tier: 'ELITE_TOP_LEAGUE', priority: 15, avgGoals: 3.08 },
-  { apiId: 203, slug: 'tur.1',            name: 'Süper Lig',               country: 'Turkey',       tier: 'ELITE_TOP_LEAGUE', priority: 16, avgGoals: 2.81 },
-  { apiId: 307, slug: 'ksa.1',            name: 'Saudi Pro League',        country: 'Saudi Arabia', tier: 'ELITE_TOP_LEAGUE', priority: 17, avgGoals: 2.89 },
-  { apiId: 144, slug: 'bel.1',            name: 'Belgian Pro League',      country: 'Belgium',      tier: 'TIER_1',           priority: 18, avgGoals: 2.82 },
-  { apiId: 179, slug: 'sco.1',            name: 'Scottish Premiership',    country: 'Scotland',     tier: 'TIER_1',           priority: 19, avgGoals: 2.75 },
-  { apiId: 218, slug: 'aut.1',            name: 'Austrian Bundesliga',     country: 'Austria',      tier: 'TIER_1',           priority: 20, avgGoals: 2.84 },
-  { apiId: 207, slug: 'sui.1',            name: 'Swiss Super League',      country: 'Switzerland',  tier: 'TIER_1',           priority: 21, avgGoals: 2.88 },
-  { apiId: 197, slug: 'gre.1',            name: 'Greek Super League',      country: 'Greece',       tier: 'TIER_1',           priority: 22, avgGoals: 2.49 },
-  { apiId: 119, slug: 'den.1',            name: 'Danish Superliga',        country: 'Denmark',      tier: 'TIER_1',           priority: 23, avgGoals: 2.79 },
-  { apiId: 41,  slug: 'eng.3',            name: 'League One',              country: 'England',      tier: 'TIER_3',           priority: 24, avgGoals: 2.67 },
-  { apiId: 42,  slug: 'eng.4',            name: 'League Two',              country: 'England',      tier: 'TIER_4_PLUS',      priority: 25, avgGoals: 2.63 },
-  { apiId: 89,  slug: 'ned.2',            name: 'Eerste Divisie',          country: 'Netherlands',  tier: 'TIER_2',           priority: 26, avgGoals: 3.04 },
-  { apiId: 45,  slug: 'eng.fa',           name: 'FA Cup',                  country: 'England',      tier: 'CUP',              priority: 27, avgGoals: 2.78 },
-  { apiId: 48,  slug: 'eng.league_cup',   name: 'EFL Cup',                 country: 'England',      tier: 'CUP',              priority: 28, avgGoals: 2.74 },
-  { apiId: 137, slug: 'ita.coppa_italia', name: 'Coppa Italia',            country: 'Italy',        tier: 'CUP',              priority: 29, avgGoals: 2.55 },
-  { apiId: 143, slug: 'esp.copa_del_rey', name: 'Copa del Rey',            country: 'Spain',        tier: 'CUP',              priority: 30, avgGoals: 2.68 },
-  { apiId: 81,  slug: 'ger.dfb_pokal',    name: 'DFB-Pokal',               country: 'Germany',      tier: 'CUP',              priority: 31, avgGoals: 3.10 },
-  { apiId: 66,  slug: 'fra.coupe_de_france', name: 'Coupe de France',      country: 'France',       tier: 'CUP',              priority: 32, avgGoals: 2.66 },
-  { apiId: 71,  slug: 'bra.1',            name: 'Brasileirão Série A',     country: 'Brazil',       tier: 'ELITE_TOP_LEAGUE', priority: 33, avgGoals: 2.46 },
-  { apiId: 72,  slug: 'bra.2',            name: 'Brasileirão Série B',     country: 'Brazil',       tier: 'TIER_2',           priority: 34, avgGoals: 2.28 },
-  { apiId: 128, slug: 'arg.1',            name: 'Liga Profesional Argentina', country: 'Argentina', tier: 'ELITE_TOP_LEAGUE', priority: 35, avgGoals: 2.31 },
-  { apiId: 253, slug: 'usa.1',            name: 'MLS',                     country: 'USA',          tier: 'ELITE_TOP_LEAGUE', priority: 36, avgGoals: 2.94 },
-  { apiId: 262, slug: 'mex.1',            name: 'Liga MX',                 country: 'Mexico',       tier: 'ELITE_TOP_LEAGUE', priority: 37, avgGoals: 2.78 },
-  { apiId: 98,  slug: 'jpn.1',            name: 'J1 League',               country: 'Japan',        tier: 'ELITE_TOP_LEAGUE', priority: 38, avgGoals: 2.66 },
-  { apiId: 188, slug: 'aus.1',            name: 'A-League',                country: 'Australia',    tier: 'TIER_1',           priority: 39, avgGoals: 3.01 },
-  { apiId: 12,  slug: 'caf.champions',    name: 'CAF Champions League',    country: 'Africa',       tier: 'CONTINENTAL',      priority: 40, avgGoals: 2.38 },
-  { apiId: 17,  slug: 'afc.champions',    name: 'AFC Champions League Elite', country: 'Asia',      tier: 'CONTINENTAL',      priority: 41, avgGoals: 2.86 },
-  { apiId: 13,  slug: 'conmebol.libertadores', name: 'Copa Libertadores',  country: 'South America', tier: 'CONTINENTAL',     priority: 42, avgGoals: 2.45 },
-  { apiId: 5,   slug: 'uefa.nations',     name: 'UEFA Nations League',     country: 'Europe',       tier: 'INTERNATIONAL',    priority: 43, avgGoals: 2.62 },
-  { apiId: 1,   slug: 'fifa.world',       name: 'FIFA World Cup',          country: 'World',        tier: 'INTERNATIONAL',    priority: 44, avgGoals: 2.68 }
+  // Top 5 European Leagues, UEFA Competitions & 2nd Divisions (Priority 1-13)
+  { apiId: 39,  slug: 'eng.1',                name: 'Premier League',              country: 'England',        tier: 'ELITE_TOP_LEAGUE', priority: 1,  avgGoals: 2.86, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 140, slug: 'esp.1',                name: 'LaLiga',                      country: 'Spain',          tier: 'ELITE_TOP_LEAGUE', priority: 2,  avgGoals: 2.61, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 135, slug: 'ita.1',                name: 'Serie A',                     country: 'Italy',          tier: 'ELITE_TOP_LEAGUE', priority: 3,  avgGoals: 2.64, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 78,  slug: 'ger.1',                name: 'Bundesliga',                  country: 'Germany',        tier: 'ELITE_TOP_LEAGUE', priority: 4,  avgGoals: 3.12, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 61,  slug: 'fra.1',                name: 'Ligue 1',                     country: 'France',         tier: 'ELITE_TOP_LEAGUE', priority: 5,  avgGoals: 2.74, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 2,   slug: 'uefa.champions',       name: 'UEFA Champions League',       country: 'Europe',         tier: 'CONTINENTAL',      priority: 6,  avgGoals: 3.05, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 3,   slug: 'uefa.europa',          name: 'UEFA Europa League',          country: 'Europe',         tier: 'CONTINENTAL',      priority: 7,  avgGoals: 2.84, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 848, slug: 'uefa.europa.conf',     name: 'UEFA Conference League',      country: 'Europe',         tier: 'CONTINENTAL',      priority: 8,  avgGoals: 2.78, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 40,  slug: 'eng.2',                name: 'Championship',                country: 'England',        tier: 'TIER_2',           priority: 9,  avgGoals: 2.68, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 136, slug: 'ita.2',                name: 'Serie B',                     country: 'Italy',          tier: 'TIER_2',           priority: 10, avgGoals: 2.48, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 141, slug: 'esp.2',                name: 'LaLiga 2',                    country: 'Spain',          tier: 'TIER_2',           priority: 11, avgGoals: 2.34, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 79,  slug: 'ger.2',                name: '2. Bundesliga',               country: 'Germany',        tier: 'TIER_2',           priority: 12, avgGoals: 2.96, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 62,  slug: 'fra.2',                name: 'Ligue 2',                     country: 'France',         tier: 'TIER_2',           priority: 13, avgGoals: 2.42, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  // Major European, Middle East, Africa, Americas & Asia Competitions (Priority 14-44)
+  { apiId: 94,  slug: 'por.1',                name: 'Primeira Liga',               country: 'Portugal',       tier: 'ELITE_TOP_LEAGUE', priority: 14, avgGoals: 2.72, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 88,  slug: 'ned.1',                name: 'Eredivisie',                  country: 'Netherlands',    tier: 'ELITE_TOP_LEAGUE', priority: 15, avgGoals: 3.08, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 203, slug: 'tur.1',                name: 'Süper Lig',                   country: 'Turkey',         tier: 'ELITE_TOP_LEAGUE', priority: 16, avgGoals: 2.81, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 307, slug: 'ksa.1',                name: 'Saudi Pro League',            country: 'Saudi Arabia',   tier: 'ELITE_TOP_LEAGUE', priority: 17, avgGoals: 2.89, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 144, slug: 'bel.1',                name: 'Belgian Pro League',          country: 'Belgium',        tier: 'ELITE_TOP_LEAGUE', priority: 18, avgGoals: 2.82, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 179, slug: 'sco.1',                name: 'Scottish Premiership',        country: 'Scotland',       tier: 'ELITE_TOP_LEAGUE', priority: 19, avgGoals: 2.75, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 218, slug: 'aut.1',                name: 'Austrian Bundesliga',         country: 'Austria',        tier: 'ELITE_TOP_LEAGUE', priority: 20, avgGoals: 2.84, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 207, slug: 'sui.1',                name: 'Swiss Super League',          country: 'Switzerland',    tier: 'ELITE_TOP_LEAGUE', priority: 21, avgGoals: 2.88, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 197, slug: 'gre.1',                name: 'Greek Super League',          country: 'Greece',         tier: 'ELITE_TOP_LEAGUE', priority: 22, avgGoals: 2.49, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 119, slug: 'den.1',                name: 'Danish Superliga',            country: 'Denmark',        tier: 'ELITE_TOP_LEAGUE', priority: 23, avgGoals: 2.79, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 41,  slug: 'eng.3',                name: 'League One',                  country: 'England',        tier: 'TIER_3',           priority: 24, avgGoals: 2.67, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 42,  slug: 'eng.4',                name: 'League Two',                  country: 'England',        tier: 'TIER_4_PLUS',      priority: 25, avgGoals: 2.63, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 89,  slug: 'ned.2',                name: 'Eerste Divisie',              country: 'Netherlands',    tier: 'TIER_2',           priority: 26, avgGoals: 3.04, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 45,  slug: 'eng.fa',               name: 'FA Cup',                      country: 'England',        tier: 'CUP',              priority: 27, avgGoals: 2.78, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 48,  slug: 'eng.league_cup',       name: 'EFL Cup',                     country: 'England',        tier: 'CUP',              priority: 28, avgGoals: 2.74, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 137, slug: 'ita.coppa_italia',     name: 'Coppa Italia',                country: 'Italy',          tier: 'CUP',              priority: 29, avgGoals: 2.55, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 143, slug: 'esp.copa_del_rey',     name: 'Copa del Rey',                country: 'Spain',          tier: 'CUP',              priority: 30, avgGoals: 2.68, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 81,  slug: 'ger.dfb_pokal',        name: 'DFB-Pokal',                   country: 'Germany',        tier: 'CUP',              priority: 31, avgGoals: 3.10, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 66,  slug: 'fra.coupe_de_france',  name: 'Coupe de France',             country: 'France',         tier: 'CUP',              priority: 32, avgGoals: 2.66, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 71,  slug: 'bra.1',                name: 'Brasileirão Série A',         country: 'Brazil',         tier: 'ELITE_TOP_LEAGUE', priority: 33, avgGoals: 2.46, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 72,  slug: 'bra.2',                name: 'Brasileirão Série B',         country: 'Brazil',         tier: 'TIER_2',           priority: 34, avgGoals: 2.28, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 128, slug: 'arg.1',                name: 'Liga Profesional Argentina',  country: 'Argentina',      tier: 'ELITE_TOP_LEAGUE', priority: 35, avgGoals: 2.31, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 253, slug: 'usa.1',                name: 'MLS',                         country: 'USA',            tier: 'ELITE_TOP_LEAGUE', priority: 36, avgGoals: 2.94, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 262, slug: 'mex.1',                name: 'Liga MX',                     country: 'Mexico',         tier: 'ELITE_TOP_LEAGUE', priority: 37, avgGoals: 2.78, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 98,  slug: 'jpn.1',                name: 'J1 League',                   country: 'Japan',          tier: 'ELITE_TOP_LEAGUE', priority: 38, avgGoals: 2.66, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 188, slug: 'aus.1',                name: 'A-League',                    country: 'Australia',      tier: 'ELITE_TOP_LEAGUE', priority: 39, avgGoals: 3.01, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 12,  slug: 'caf.champions',        name: 'CAF Champions League',        country: 'Africa',         tier: 'CONTINENTAL',      priority: 40, avgGoals: 2.38, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 17,  slug: 'afc.champions',        name: 'AFC Champions League Elite',  country: 'Asia',           tier: 'CONTINENTAL',      priority: 41, avgGoals: 2.86, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 13,  slug: 'conmebol.libertadores',name: 'Copa Libertadores',           country: 'South America',  tier: 'CONTINENTAL',      priority: 42, avgGoals: 2.45, inTopLeaguesElite: true,  inCountryDirectory: false, competitionType: 'international_club' },
+  { apiId: 5,   slug: 'uefa.nations',         name: 'UEFA Nations League',         country: 'Europe',         tier: 'INTERNATIONAL',    priority: 43, avgGoals: 2.62, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_national' },
+  { apiId: 1,   slug: 'fifa.world',           name: 'FIFA World Cup',              country: 'World',          tier: 'INTERNATIONAL',    priority: 44, avgGoals: 2.68, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_national' },
+  // Expanded Coverage Synchronised from Top Leagues — Elite & Country Directory A-Z (Priority 45-92)
+  { apiId: 43,  slug: 'eng.5',                name: 'National League',             country: 'England',        tier: 'TIER_4_PLUS',      priority: 45, avgGoals: 2.74, inTopLeaguesElite: true,  inCountryDirectory: false, competitionType: 'domestic_league' },
+  { apiId: 180, slug: 'sco.2',                name: 'Scottish Championship',       country: 'Scotland',       tier: 'TIER_2',           priority: 46, avgGoals: 2.65, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 103, slug: 'nor.1',                name: 'Eliteserien',                 country: 'Norway',         tier: 'ELITE_TOP_LEAGUE', priority: 47, avgGoals: 2.91, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 113, slug: 'swe.1',                name: 'Allsvenskan',                 country: 'Sweden',         tier: 'ELITE_TOP_LEAGUE', priority: 48, avgGoals: 2.76, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 235, slug: 'rus.1',                name: 'Russian Premier League',      country: 'Russia',         tier: 'ELITE_TOP_LEAGUE', priority: 49, avgGoals: 2.64, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 288, slug: 'rsa.1',                name: 'South African PSL',           country: 'South Africa',   tier: 'ELITE_TOP_LEAGUE', priority: 50, avgGoals: 2.24, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 169, slug: 'chn.1',                name: 'Chinese Super League',        country: 'China',          tier: 'ELITE_TOP_LEAGUE', priority: 51, avgGoals: 2.92, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 323, slug: 'ind.1',                name: 'Indian Super League',         country: 'India',          tier: 'ELITE_TOP_LEAGUE', priority: 52, avgGoals: 2.85, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 324, slug: 'ind.2',                name: 'I-League',                    country: 'India',          tier: 'TIER_2',           priority: 53, avgGoals: 2.70, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 239, slug: 'col.1',                name: 'Colombia Primera A',          country: 'Colombia',       tier: 'ELITE_TOP_LEAGUE', priority: 54, avgGoals: 2.34, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 265, slug: 'chi.1',                name: 'Chile Primera División',      country: 'Chile',          tier: 'ELITE_TOP_LEAGUE', priority: 55, avgGoals: 2.58, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 242, slug: 'ecu.1',                name: 'Ecuador Liga Pro',            country: 'Ecuador',        tier: 'ELITE_TOP_LEAGUE', priority: 56, avgGoals: 2.52, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 281, slug: 'per.1',                name: 'Peru Liga 1',                 country: 'Peru',           tier: 'ELITE_TOP_LEAGUE', priority: 57, avgGoals: 2.56, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 268, slug: 'uru.1',                name: 'Uruguay Primera División',    country: 'Uruguay',        tier: 'ELITE_TOP_LEAGUE', priority: 58, avgGoals: 2.39, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 250, slug: 'par.1',                name: 'Paraguay Primera División',   country: 'Paraguay',       tier: 'TIER_1',           priority: 59, avgGoals: 2.48, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 299, slug: 'ven.1',                name: 'Venezuela Primera División',  country: 'Venezuela',      tier: 'TIER_1',           priority: 60, avgGoals: 2.45, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 344, slug: 'bol.1',                name: 'Bolivia Primera División',    country: 'Bolivia',        tier: 'TIER_1',           priority: 61, avgGoals: 2.95, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 162, slug: 'crc.1',                name: 'Costa Rica Primera División', country: 'Costa Rica',     tier: 'ELITE_TOP_LEAGUE', priority: 62, avgGoals: 2.68, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 234, slug: 'hon.1',                name: 'Honduras Liga Nacional',      country: 'Honduras',       tier: 'TIER_1',           priority: 63, avgGoals: 2.54, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 339, slug: 'gua.1',                name: 'Guatemala Liga Nacional',     country: 'Guatemala',      tier: 'TIER_1',           priority: 64, avgGoals: 2.50, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 370, slug: 'slv.1',                name: 'El Salvador Primera División',country: 'El Salvador',    tier: 'TIER_1',           priority: 65, avgGoals: 2.46, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 129, slug: 'arg.2',                name: 'Primera Nacional',            country: 'Argentina',      tier: 'TIER_2',           priority: 66, avgGoals: 2.15, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 263, slug: 'mex.2',                name: 'Liga de Expansión MX',        country: 'Mexico',         tier: 'TIER_2',           priority: 67, avgGoals: 2.62, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 255, slug: 'usa.usl.1',            name: 'USL Championship',            country: 'USA',            tier: 'TIER_2',           priority: 68, avgGoals: 2.75, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 475, slug: 'bra.camp.paulista',    name: 'Campeonato Paulista',         country: 'Brazil',         tier: 'TIER_2',           priority: 69, avgGoals: 2.40, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_league' },
+  { apiId: 20,  slug: 'caf.confed',           name: 'CAF Confederation Cup',       country: 'Africa',         tier: 'CONTINENTAL',      priority: 70, avgGoals: 2.34, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 6,   slug: 'caf.nations',          name: 'Africa Cup of Nations',       country: 'Africa',         tier: 'INTERNATIONAL',    priority: 71, avgGoals: 2.42, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_national' },
+  { apiId: 18,  slug: 'afc.cup',              name: 'AFC Champions League 2',      country: 'Asia',           tier: 'CONTINENTAL',      priority: 72, avgGoals: 2.78, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 7,   slug: 'afc.asian.cup',        name: 'AFC Asian Cup',               country: 'Asia',           tier: 'INTERNATIONAL',    priority: 73, avgGoals: 2.65, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'international_national' },
+  { apiId: 11,  slug: 'conmebol.sudamericana',name: 'Copa Sudamericana',           country: 'South America',  tier: 'CONTINENTAL',      priority: 74, avgGoals: 2.42, inTopLeaguesElite: true,  inCountryDirectory: false, competitionType: 'international_club' },
+  { apiId: 9,   slug: 'conmebol.america',     name: 'Copa América',                country: 'South America',  tier: 'INTERNATIONAL',    priority: 75, avgGoals: 2.48, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_national' },
+  { apiId: 16,  slug: 'concacaf.champions',   name: 'CONCACAF Champions Cup',      country: 'North America',  tier: 'CONTINENTAL',      priority: 76, avgGoals: 2.82, inTopLeaguesElite: true,  inCountryDirectory: false, competitionType: 'international_club' },
+  { apiId: 772, slug: 'concacaf.leagues.cup', name: 'Leagues Cup',                 country: 'USA / Mexico',   tier: 'CONTINENTAL',      priority: 77, avgGoals: 2.94, inTopLeaguesElite: true,  inCountryDirectory: false, competitionType: 'international_club' },
+  { apiId: 96,  slug: 'por.taca.portugal',    name: 'Taça de Portugal',            country: 'Portugal',       tier: 'CUP',              priority: 78, avgGoals: 2.75, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 90,  slug: 'ned.cup',              name: 'KNVB Cup',                    country: 'Netherlands',    tier: 'CUP',              priority: 79, avgGoals: 3.05, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 504, slug: 'ksa.kings.cup',        name: "King's Cup",                  country: 'Saudi Arabia',   tier: 'CUP',              priority: 80, avgGoals: 2.85, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 181, slug: 'sco.tennents',         name: 'Scottish Cup',                country: 'Scotland',       tier: 'CUP',              priority: 81, avgGoals: 2.72, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 185, slug: 'sco.cis',              name: 'Scottish League Cup',         country: 'Scotland',       tier: 'CUP',              priority: 82, avgGoals: 2.70, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 73,  slug: 'bra.copa_do_brazil',   name: 'Copa do Brasil',              country: 'Brazil',         tier: 'CUP',              priority: 83, avgGoals: 2.40, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 130, slug: 'arg.copa',             name: 'Copa Argentina',              country: 'Argentina',      tier: 'CUP',              priority: 84, avgGoals: 2.30, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 241, slug: 'col.copa',             name: 'Copa Colombia',               country: 'Colombia',       tier: 'CUP',              priority: 85, avgGoals: 2.35, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 267, slug: 'chi.copa_chi',         name: 'Copa Chile',                  country: 'Chile',          tier: 'CUP',              priority: 86, avgGoals: 2.55, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 257, slug: 'usa.open',             name: 'US Open Cup',                 country: 'USA',            tier: 'CUP',              priority: 87, avgGoals: 2.85, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'domestic_cup' },
+  { apiId: 4,   slug: 'uefa.euro',            name: 'UEFA Euro Championship',      country: 'Europe',         tier: 'INTERNATIONAL',    priority: 88, avgGoals: 2.55, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_national' },
+  { apiId: 531, slug: 'uefa.super_cup',       name: 'UEFA Super Cup',              country: 'Europe',         tier: 'CONTINENTAL',      priority: 89, avgGoals: 2.90, inTopLeaguesElite: true,  inCountryDirectory: false, competitionType: 'international_club' },
+  { apiId: 15,  slug: 'fifa.cwc',             name: 'FIFA Club World Cup',         country: 'World',          tier: 'INTERNATIONAL',    priority: 90, avgGoals: 2.82, inTopLeaguesElite: true,  inCountryDirectory: true,  competitionType: 'international_club' },
+  { apiId: 8,   slug: 'fifa.wwc',             name: "FIFA Women's World Cup",      country: 'World',          tier: 'INTERNATIONAL',    priority: 91, avgGoals: 2.75, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'international_national' },
+  { apiId: 10,  slug: 'fifa.friendly',        name: 'International Friendlies',    country: 'World',          tier: 'INTERNATIONAL',    priority: 92, avgGoals: 2.65, inTopLeaguesElite: false, inCountryDirectory: true,  competitionType: 'international_national' }
 ];
 
 // Existing AI Scout Qualification Thresholds (Preserved — NEVER artificially loosened!)
@@ -556,14 +653,50 @@ export function parseEspnEventToDiscoveryRecord(ev, compMeta, lgMeta) {
   if (!kickoffIso || Number.isNaN(Date.parse(kickoffIso))) return null;
 
   const rawStatus = normalizeProviderStatus(ev.status?.type || comp.status?.type);
+  const statusInfo = classifyCalendarStatus(rawStatus);
   const odds = extractEspnOdds(comp);
   const homeRecSummary = homeC?.records?.[0]?.summary || null;
   const awayRecSummary = awayC?.records?.[0]?.summary || null;
   const homeForm = typeof homeC?.form === 'string' && homeC.form.trim() ? homeC.form.trim() : null;
   const awayForm = typeof awayC?.form === 'string' && awayC.form.trim() ? awayC.form.trim() : null;
 
+  // Genuine scores ONLY for LIVE / HALF-TIME / COMPLETED matches (NEVER fabricate 0-0 for upcoming!)
+  let scores = null;
+  if (statusInfo.isLive || statusInfo.isCompleted) {
+    const hRaw = homeC?.score;
+    const aRaw = awayC?.score;
+    const hNum = (hRaw !== undefined && hRaw !== null && hRaw !== '' && Number.isFinite(Number(hRaw))) ? parseInt(hRaw, 10) : null;
+    const aNum = (aRaw !== undefined && aRaw !== null && aRaw !== '' && Number.isFinite(Number(aRaw))) ? parseInt(aRaw, 10) : null;
+    const hHt = homeC?.linescores?.[0]?.value;
+    const aHt = awayC?.linescores?.[0]?.value;
+    const htHome = (hHt !== undefined && hHt !== null && Number.isFinite(Number(hHt))) ? parseInt(hHt, 10) : null;
+    const htAway = (aHt !== undefined && aHt !== null && Number.isFinite(Number(aHt))) ? parseInt(aHt, 10) : null;
+    if (hNum !== null && aNum !== null) {
+      scores = { home: hNum, away: aNum, halfTimeHome: htHome, halfTimeAway: htAway };
+    }
+  }
+
+  const clock = (statusInfo.isLive || statusInfo.isCompleted)
+    ? (ev.status?.displayClock || comp.status?.displayClock || ev.status?.type?.shortDetail || statusInfo.shortCode)
+    : null;
+
+  // Genuine verified key match events (goals / cards) when supplied by provider
+  const rawDetails = Array.isArray(comp.details) ? comp.details : [];
+  const keyEvents = rawDetails.slice(0, 12).map(d => ({
+    clock: d?.clock?.displayValue || null,
+    type: d?.type?.text || null,
+    teamId: d?.team?.id ? String(d.team.id) : null,
+    player: d?.athletesInvolved?.[0]?.displayName || d?.athletesInvolved?.[0]?.shortName || null,
+    scoringPlay: Boolean(d?.scoringPlay),
+    redCard: Boolean(d?.redCard),
+    yellowCard: Boolean(d?.yellowCard)
+  })).filter(e => e.type || e.scoringPlay || e.redCard || e.yellowCard);
+
   const venueParts = [comp.venue?.fullName, comp.venue?.address?.city].filter(Boolean);
   const roundLabel = ev.season?.slug || comp.type?.text || lgMeta?.season?.type?.name || null;
+  const competitionLogo = (Array.isArray(lgMeta?.logos) && lgMeta.logos[0]?.href)
+    ? lgMeta.logos[0].href
+    : (compMeta.apiId ? `https://media.api-sports.io/football/leagues/${compMeta.apiId}.png` : '');
 
   return {
     fixtureId: `espn:${ev.id}`,
@@ -572,6 +705,10 @@ export function parseEspnEventToDiscoveryRecord(ev, compMeta, lgMeta) {
     competitionId: compMeta.apiId || null,
     competitionSlug: compMeta.slug,
     competitionName: compMeta.name,
+    competitionLogo,
+    competitionType: compMeta.competitionType || 'domestic_league',
+    inTopLeaguesElite: compMeta.inTopLeaguesElite !== undefined ? Boolean(compMeta.inTopLeaguesElite) : true,
+    inCountryDirectory: compMeta.inCountryDirectory !== undefined ? Boolean(compMeta.inCountryDirectory) : true,
     country: compMeta.country,
     tier: compMeta.tier,
     seasonDisplay: lgMeta?.season?.displayName || String(lgMeta?.season?.year || '2026-27'),
@@ -593,6 +730,10 @@ export function parseEspnEventToDiscoveryRecord(ev, compMeta, lgMeta) {
     kickoffAt: kickoffIso,
     venue: venueParts.join(', ') || null,
     rawStatus,
+    displayStatus: statusInfo.displayStatus,
+    scores,
+    clock,
+    keyEvents,
     odds,
     stats: {
       homeForm,
@@ -649,10 +790,13 @@ export function mergeAndEvaluateFixture(existing, incoming, compMeta = {}, nowIs
     awayRecord: incoming.stats?.awayRecord || existing?.stats?.awayRecord || null
   };
 
-  // Reschedule detection (Section 9)
+  // Reschedule & Status Transition History (Section 10)
   const originalKickoffAt = existing ? (existing.originalKickoffAt || existing.kickoffAt) : incoming.kickoffAt;
   const rescheduleHistory = existing && Array.isArray(existing.rescheduleHistory)
     ? existing.rescheduleHistory.slice()
+    : [];
+  const statusHistory = existing && Array.isArray(existing.statusHistory)
+    ? existing.statusHistory.slice()
     : [];
 
   if (existing && existing.kickoffAt && incoming.kickoffAt && existing.kickoffAt !== incoming.kickoffAt) {
@@ -664,9 +808,29 @@ export function mergeAndEvaluateFixture(existing, incoming, compMeta = {}, nowIs
     });
   }
 
+  if (existing && existing.rawStatus && incoming.rawStatus && existing.rawStatus !== incoming.rawStatus) {
+    statusHistory.push({
+      from: existing.rawStatus,
+      to: incoming.rawStatus,
+      detectedAt: nowIso
+    });
+    resultMeta.wasUpdated = true;
+  }
+
+  const nextStatusInfo = classifyCalendarStatus(incoming.rawStatus || existing?.rawStatus || 'NS');
+  const mergedScores = incoming.scores || ((nextStatusInfo.isLive || nextStatusInfo.isCompleted) ? (existing?.scores || null) : null);
+  const mergedKeyEvents = (Array.isArray(incoming.keyEvents) && incoming.keyEvents.length > 0)
+    ? incoming.keyEvents
+    : (Array.isArray(existing?.keyEvents) ? existing.keyEvents : []);
+
   const candidate = {
     ...(existing || {}),
     ...incoming,
+    competitionLogo: incoming.competitionLogo || existing?.competitionLogo || '',
+    displayStatus: nextStatusInfo.displayStatus,
+    scores: mergedScores,
+    clock: incoming.clock !== undefined ? incoming.clock : (existing?.clock || null),
+    keyEvents: mergedKeyEvents,
     homeTeam: {
       ...(existing?.homeTeam || {}),
       ...incoming.homeTeam,
@@ -685,6 +849,7 @@ export function mergeAndEvaluateFixture(existing, incoming, compMeta = {}, nowIs
     stats: mergedStats,
     originalKickoffAt,
     rescheduleHistory,
+    statusHistory,
     discoveredAt: existing ? existing.discoveredAt : nowIso,
     lastUpdatedAt: nowIso
   };
@@ -876,15 +1041,31 @@ export async function runContinuousDiscoveryCycle(env, options = {}) {
     return { skipped: true, reason: 'PAUSED', config, cycleLog: skippedLog };
   }
 
-  // Select batch of competitions for this cycle (incremental rotation so all 44+ competitions refresh cleanly without hitting subrequest caps!)
+  // Select batch of competitions for this cycle (incremental rotation so all 92+ competitions refresh cleanly without hitting subrequest caps!)
   const allComps = Array.isArray(options.competitions) && options.competitions.length > 0
     ? options.competitions
     : DEFAULT_MONITORED_COMPETITIONS;
-  const batchSize = Math.min(allComps.length, Number(options.batchSize) || (trigger === 'DEEP_DISCOVER' ? 8 : 10));
+  const batchSize = Math.min(allComps.length, Number(options.batchSize) || (trigger === 'DEEP_DISCOVER' ? 12 : 12));
   const startIdx = Number(config.cursorLeagueIndex || 0) % allComps.length;
   const batch = [];
-  for (let i = 0; i < batchSize; i++) {
-    batch.push(allComps[(startIdx + i) % allComps.length]);
+  const seenBatch = new Set();
+
+  // Optional priority competition slug (e.g. when a user selects a specific league in the Live Calendar!)
+  if (options.prioritySlug) {
+    const pSlug = String(options.prioritySlug).toLowerCase().trim();
+    const pComp = allComps.find(c => String(c.slug || '').toLowerCase() === pSlug || String(c.apiId || '') === pSlug);
+    if (pComp) {
+      batch.push(pComp);
+      seenBatch.add(pComp.slug);
+    }
+  }
+
+  for (let i = 0; i < allComps.length && batch.length < batchSize; i++) {
+    const c = allComps[(startIdx + i) % allComps.length];
+    if (!seenBatch.has(c.slug)) {
+      batch.push(c);
+      seenBatch.add(c.slug);
+    }
   }
 
   let newFixturesFound = 0;
@@ -949,10 +1130,13 @@ export async function runContinuousDiscoveryCycle(env, options = {}) {
           const parsed = parseEspnEventToDiscoveryRecord(ev, comp, lgMeta);
           if (!parsed) continue;
 
-          // Ignore ancient already-finished matches unless we were already tracking them (so we can mark them COMPLETED!)
+          // Capture recent verified completed matches (past 7 days) into COMPLETED archive for the Live Calendar's Completed Results tab,
+          // while strictly keeping them out of Upcoming Fixtures and AI Scout's future scouting slate!
           const existing = fixturesMap[parsed.fixtureId] || null;
           const isCompletedNow = ['FT', 'AET', 'PEN'].includes(parsed.rawStatus);
-          if (isCompletedNow && !existing) continue;
+          const parsedKoMs = Date.parse(parsed.kickoffAt || '');
+          const isRecentCompleted = isCompletedNow && Number.isFinite(parsedKoMs) && (nowDate.getTime() - parsedKoMs) <= 7 * 86400 * 1000;
+          if (isCompletedNow && !existing && !isRecentCompleted) continue;
 
           const { record, meta } = mergeAndEvaluateFixture(existing, parsed, comp, nowIso);
           fixturesMap[record.fixtureId] = record;
@@ -977,6 +1161,10 @@ export async function runContinuousDiscoveryCycle(env, options = {}) {
           name: comp.name,
           country: comp.country,
           tier: comp.tier,
+          competitionType: comp.competitionType || prevSnap.competitionType || 'domestic_league',
+          inTopLeaguesElite: comp.inTopLeaguesElite !== undefined ? Boolean(comp.inTopLeaguesElite) : true,
+          inCountryDirectory: comp.inCountryDirectory !== undefined ? Boolean(comp.inCountryDirectory) : true,
+          logo: (Array.isArray(lgMeta?.logos) && lgMeta.logos[0]?.href) || prevSnap.logo || (comp.apiId ? `https://media.api-sports.io/football/leagues/${comp.apiId}.png` : ''),
           seasonDisplay: lgMeta?.season?.displayName || prevSnap.seasonDisplay || '2026-27',
           furthestCalendarDate: furthestCalendar || prevSnap.furthestCalendarDate || null,
           furthestDiscoveredFixtureDate: compFurthestEvent || prevSnap.furthestDiscoveredFixtureDate || null,
@@ -996,7 +1184,7 @@ export async function runContinuousDiscoveryCycle(env, options = {}) {
   let furthestDiscoveredDate = null;
   let furthestCalendarDate = config.furthestCalendarDate || null;
   const nowMs = nowDate.getTime();
-  const pruneBeforeMs = nowMs - 48 * 3600 * 1000; // Retain COMPLETED fixtures for 48h audit window then prune cleanly
+  const pruneBeforeMs = nowMs - 7 * 86400 * 1000; // Retain COMPLETED results for 7 days in Completed Results tab, then prune cleanly
 
   for (const [fid, rec] of Object.entries(fixturesMap)) {
     if (!rec || !rec.kickoffAt) {
@@ -1008,7 +1196,7 @@ export async function runContinuousDiscoveryCycle(env, options = {}) {
       delete fixturesMap[fid];
       continue;
     }
-    if (rec.scoutingStatus !== SCOUT_STATUS.COMPLETED && Number.isFinite(koMs) && koMs < nowMs - 4 * 3600 * 1000 && rec.rawStatus !== 'LIVE') {
+    if (rec.scoutingStatus !== SCOUT_STATUS.COMPLETED && Number.isFinite(koMs) && koMs < nowMs - 4 * 3600 * 1000 && rec.rawStatus !== 'LIVE' && rec.rawStatus !== 'HT') {
       rec.scoutingStatus = SCOUT_STATUS.COMPLETED;
       rec.lastUpdatedAt = nowIso;
       continue;
@@ -1016,6 +1204,16 @@ export async function runContinuousDiscoveryCycle(env, options = {}) {
     if (rec.scoutingStatus !== SCOUT_STATUS.COMPLETED) {
       const d = rec.kickoffAt.slice(0, 10);
       if (!furthestDiscoveredDate || d > furthestDiscoveredDate) furthestDiscoveredDate = d;
+    }
+  }
+
+  // Cap archived COMPLETED records at 600 newest so KV storage stays compact and fast
+  const completedEntries = Object.entries(fixturesMap)
+    .filter(([, rec]) => rec && rec.scoutingStatus === SCOUT_STATUS.COMPLETED)
+    .sort((a, b) => String(b[1].kickoffAt || '').localeCompare(String(a[1].kickoffAt || '')));
+  if (completedEntries.length > 600) {
+    for (const [fid] of completedEntries.slice(600)) {
+      delete fixturesMap[fid];
     }
   }
 
@@ -1275,6 +1473,374 @@ export function queryDiscoveredFixtures(state, filters = {}, nowMs = Date.now())
     fixtures: pagedFixtures,
     qualifiedSelections,
     competitions: Object.values(registrySnapshot || {}).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
+    scanLogs: (scanLogs || []).slice(0, 15)
+  };
+}
+
+// ============================================================================
+// 7. MATCH DISCOVERY & LIVE CALENDAR QUERY ENGINE (SECTIONS 2, 3, 5, 6, 8 & 10)
+// ============================================================================
+
+const MONITORED_COMP_BY_SLUG = new Map(
+  DEFAULT_MONITORED_COMPETITIONS.map(c => [String(c.slug).toLowerCase(), c])
+);
+
+export function formatIsoDateInTimezone(isoTimestamp, timeZone = 'UTC') {
+  const ms = Date.parse(isoTimestamp || '');
+  if (!Number.isFinite(ms)) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timeZone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date(ms));
+    const y = parts.find(p => p.type === 'year')?.value;
+    const m = parts.find(p => p.type === 'month')?.value;
+    const d = parts.find(p => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch (e) {
+    // Invalid timezone fallback to UTC
+  }
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function enrichFixtureForCalendar(rec) {
+  if (!rec) return null;
+  const slugKey = String(rec.competitionSlug || '').toLowerCase();
+  const compMeta = MONITORED_COMP_BY_SLUG.get(slugKey) || null;
+  const statusInfo = classifyCalendarStatus(rec.rawStatus);
+  const compLogo = rec.competitionLogo
+    || (compMeta && compMeta.apiId ? `https://media.api-sports.io/football/leagues/${compMeta.apiId}.png` : '');
+
+  return {
+    ...rec,
+    displayStatus: statusInfo.displayStatus,
+    statusShortCode: statusInfo.shortCode,
+    statusTab: statusInfo.tab,
+    competitionLogo: compLogo,
+    competitionType: rec.competitionType || compMeta?.competitionType || 'domestic_league',
+    inTopLeaguesElite: rec.inTopLeaguesElite !== undefined ? Boolean(rec.inTopLeaguesElite) : Boolean(compMeta ? compMeta.inTopLeaguesElite : true),
+    inCountryDirectory: rec.inCountryDirectory !== undefined ? Boolean(rec.inCountryDirectory) : Boolean(compMeta ? compMeta.inCountryDirectory : true),
+    scores: (statusInfo.isLive || statusInfo.isCompleted) ? (rec.scores || null) : null
+  };
+}
+
+function isUpcomingCalendarEligible(rec, nowMs) {
+  if (!rec || !rec.kickoffAt) return false;
+  const st = classifyCalendarStatus(rec.rawStatus);
+  if (!st.isUpcomingEligible) return false;
+  if (rec.scoutingStatus === SCOUT_STATUS.COMPLETED) return false;
+  const koMs = Date.parse(rec.kickoffAt);
+  if (!Number.isFinite(koMs)) return false;
+  // Strictly exclude fixtures whose kickoff window has already passed (15-min grace for pre-kickoff delay)
+  return koMs >= (nowMs - 15 * 60000);
+}
+
+function isLiveCalendarEligible(rec) {
+  if (!rec) return false;
+  return classifyCalendarStatus(rec.rawStatus).isLive;
+}
+
+function isCompletedCalendarEligible(rec) {
+  if (!rec) return false;
+  return classifyCalendarStatus(rec.rawStatus).isCompleted;
+}
+
+function isDisruptedCalendarEligible(rec) {
+  if (!rec) return false;
+  return classifyCalendarStatus(rec.rawStatus).isDisrupted;
+}
+
+export function computeCalendarTabCounts(fixturesMap, nowMs = Date.now()) {
+  const tabCounts = { upcoming: 0, live: 0, completed: 0, disrupted: 0, total: 0 };
+  for (const rec of Object.values(fixturesMap || {})) {
+    if (!rec || !rec.kickoffAt) continue;
+    if (isLiveCalendarEligible(rec)) {
+      tabCounts.live++;
+      tabCounts.total++;
+    } else if (isCompletedCalendarEligible(rec)) {
+      tabCounts.completed++;
+      tabCounts.total++;
+    } else if (isDisruptedCalendarEligible(rec)) {
+      tabCounts.disrupted++;
+      tabCounts.total++;
+    } else if (isUpcomingCalendarEligible(rec, nowMs)) {
+      tabCounts.upcoming++;
+      tabCounts.total++;
+    }
+  }
+  return tabCounts;
+}
+
+export function getFixtureById(state, fixtureId) {
+  if (!state || !state.fixturesMap || !fixtureId) return null;
+  const raw = String(fixtureId).trim();
+  const map = state.fixturesMap;
+
+  // Direct match, decoded match, colon/dash normalized match, or providerFixtureId match
+  const candidates = [
+    raw,
+    decodeURIComponent(raw),
+    raw.replace(/^espn-/i, 'espn:'),
+    raw.startsWith('espn:') ? raw : `espn:${raw}`
+  ];
+
+  for (const key of candidates) {
+    if (map[key]) return enrichFixtureForCalendar(map[key]);
+  }
+  for (const rec of Object.values(map)) {
+    if (rec && (String(rec.fixtureId) === raw || String(rec.providerFixtureId) === raw)) {
+      return enrichFixtureForCalendar(rec);
+    }
+  }
+  return null;
+}
+
+function calendarFixtureMatchesHorizon(fixture, horizonId, nowMs, timeZone = 'UTC') {
+  if (!fixture || !fixture.kickoffAt) return false;
+  const h = String(horizonId || 'all').toLowerCase().trim();
+  if (h === 'all' || h === 'all_future') return true;
+
+  const koMs = Date.parse(fixture.kickoffAt);
+  if (!Number.isFinite(koMs)) return false;
+
+  const todayIso = formatIsoDateInTimezone(new Date(nowMs).toISOString(), timeZone);
+  const tomorrowIso = shiftIsoDate(todayIso, 1);
+  const fxIso = formatIsoDateInTimezone(fixture.kickoffAt, timeZone);
+
+  if (h === 'today') return fxIso === todayIso;
+  if (h === 'tomorrow') return fxIso === tomorrowIso;
+  if (h === '24h') return koMs >= nowMs - 15 * 60000 && koMs <= nowMs + 24 * 3600000;
+
+  const diffDays = (koMs - nowMs) / 86400000;
+  if (h === '7d') return diffDays >= -0.02 && diffDays <= 7;
+  if (h === '14d') return diffDays >= -0.02 && diffDays <= 14;
+  if (h === '30d') return diffDays >= -0.02 && diffDays <= 30;
+  if (h === '60d') return diffDays >= -0.02 && diffDays <= 60;
+  if (h === '90d') return diffDays >= -0.02 && diffDays <= 90;
+  if (h === '180d') return diffDays >= -0.02 && diffDays <= 180;
+  if (h === '365d') return diffDays >= -0.02 && diffDays <= 365;
+  if (h === 'beyond_365d') return diffDays > 365;
+  return true;
+}
+
+/**
+ * Queries the unified persistent discovery ledger for the Match Discovery & Live Calendar.
+ * Strictly isolates Upcoming (NS/TBD only — ZERO FT!), Live In-Play (LIVE/HT), and Completed Results (FT/AET/PEN).
+ */
+export function queryCalendarFixtures(state, filters = {}, nowMs = Date.now()) {
+  const { config, fixturesMap, registrySnapshot, scanLogs } = state;
+  const timeZone = String(filters.timezone || 'UTC').trim() || 'UTC';
+  const rawTab = String(filters.tab || 'UPCOMING').toUpperCase().trim();
+  const activeTab = ['UPCOMING', 'LIVE', 'COMPLETED', 'DISRUPTED', 'ALL'].includes(rawTab) ? rawTab : 'UPCOMING';
+
+  const allEnriched = Object.values(fixturesMap || {})
+    .filter(f => f && f.kickoffAt)
+    .map(enrichFixtureForCalendar);
+
+  const upcomingPool = allEnriched.filter(f => isUpcomingCalendarEligible(f, nowMs));
+  const livePool = allEnriched.filter(f => isLiveCalendarEligible(f));
+  const completedPool = allEnriched.filter(f => isCompletedCalendarEligible(f));
+  const disruptedPool = allEnriched.filter(f => isDisruptedCalendarEligible(f));
+
+  const tabCounts = {
+    upcoming: upcomingPool.length,
+    live: livePool.length,
+    completed: completedPool.length,
+    disrupted: disruptedPool.length,
+    total: upcomingPool.length + livePool.length + completedPool.length + disruptedPool.length
+  };
+
+  // Compute horizon counts strictly over UPCOMING fixtures (or source/country/competition-scoped upcoming fixtures)
+  const sourceFilter = String(filters.source || 'ALL').toUpperCase().trim();
+  const countryFilter = String(filters.country || 'ALL').toLowerCase().trim();
+  const competitionFilter = String(filters.competition || 'ALL').toLowerCase().trim();
+  const seasonFilter = String(filters.season || 'ALL').toLowerCase().trim();
+  const roundFilter = String(filters.round || 'ALL').toLowerCase().trim();
+  const statusFilter = String(filters.status || 'ALL').toUpperCase().trim();
+  const dateExact = String(filters.date || '').trim();
+  const dateFrom = String(filters.dateFrom || '').trim();
+  const dateTo = String(filters.dateTo || '').trim();
+  const searchQ = String(filters.search || '').toLowerCase().trim();
+  const horizon = String(filters.horizon || 'all').toLowerCase().trim();
+
+  function matchesCommonDimensions(f) {
+    if (sourceFilter === 'TOP_LEAGUES_ELITE' && !f.inTopLeaguesElite) return false;
+    if (sourceFilter === 'COUNTRY_DIRECTORY' && !f.inCountryDirectory) return false;
+    if (countryFilter && countryFilter !== 'all' && String(f.country || '').toLowerCase() !== countryFilter) return false;
+    if (competitionFilter && competitionFilter !== 'all') {
+      const matchSlug = String(f.competitionSlug || '').toLowerCase() === competitionFilter;
+      const matchId = f.competitionId != null && String(f.competitionId) === competitionFilter;
+      const matchName = String(f.competitionName || '').toLowerCase() === competitionFilter;
+      if (!matchSlug && !matchId && !matchName) return false;
+    }
+    if (seasonFilter && seasonFilter !== 'all' && String(f.seasonDisplay || '').toLowerCase() !== seasonFilter) return false;
+    if (roundFilter && roundFilter !== 'all' && !String(f.round || '').toLowerCase().includes(roundFilter)) return false;
+    if (statusFilter && statusFilter !== 'ALL') {
+      const want = classifyCalendarStatus(statusFilter).displayStatus;
+      if (f.displayStatus !== want && String(f.rawStatus || '').toUpperCase() !== statusFilter) return false;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateExact)) {
+      if (formatIsoDateInTimezone(f.kickoffAt, timeZone) !== dateExact) return false;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateFrom)) {
+      if (formatIsoDateInTimezone(f.kickoffAt, timeZone) < dateFrom) return false;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateTo)) {
+      if (formatIsoDateInTimezone(f.kickoffAt, timeZone) > dateTo) return false;
+    }
+    if (searchQ) {
+      const hay = `${f.homeTeam?.name || ''} ${f.awayTeam?.name || ''} ${f.competitionName || ''} ${f.country || ''} ${f.venue || ''} ${f.round || ''}`.toLowerCase();
+      if (!hay.includes(searchQ)) return false;
+    }
+    return true;
+  }
+
+  // Horizon counts across upcoming fixtures (global so pills reflect total upcoming discovery breadth)
+  const horizonCounts = {
+    today: 0,
+    tomorrow: 0,
+    '24h': 0,
+    '7d': 0,
+    '14d': 0,
+    '30d': 0,
+    '60d': 0,
+    '90d': 0,
+    '180d': 0,
+    '365d': 0,
+    beyond_365d: 0,
+    all: upcomingPool.length
+  };
+  for (const f of upcomingPool) {
+    if (calendarFixtureMatchesHorizon(f, 'today', nowMs, timeZone)) horizonCounts.today++;
+    if (calendarFixtureMatchesHorizon(f, 'tomorrow', nowMs, timeZone)) horizonCounts.tomorrow++;
+    if (calendarFixtureMatchesHorizon(f, '24h', nowMs, timeZone)) horizonCounts['24h']++;
+    if (calendarFixtureMatchesHorizon(f, '7d', nowMs, timeZone)) horizonCounts['7d']++;
+    if (calendarFixtureMatchesHorizon(f, '14d', nowMs, timeZone)) horizonCounts['14d']++;
+    if (calendarFixtureMatchesHorizon(f, '30d', nowMs, timeZone)) horizonCounts['30d']++;
+    if (calendarFixtureMatchesHorizon(f, '60d', nowMs, timeZone)) horizonCounts['60d']++;
+    if (calendarFixtureMatchesHorizon(f, '90d', nowMs, timeZone)) horizonCounts['90d']++;
+    if (calendarFixtureMatchesHorizon(f, '180d', nowMs, timeZone)) horizonCounts['180d']++;
+    if (calendarFixtureMatchesHorizon(f, '365d', nowMs, timeZone)) horizonCounts['365d']++;
+    if (calendarFixtureMatchesHorizon(f, 'beyond_365d', nowMs, timeZone)) horizonCounts.beyond_365d++;
+  }
+
+  // Select tab pool
+  let tabPool = upcomingPool;
+  if (activeTab === 'LIVE') tabPool = livePool;
+  else if (activeTab === 'COMPLETED') tabPool = completedPool;
+  else if (activeTab === 'DISRUPTED') tabPool = disruptedPool;
+  else if (activeTab === 'ALL') tabPool = [...livePool, ...upcomingPool, ...completedPool, ...disruptedPool];
+
+  // Collect available seasons & rounds dynamically from genuine retrieved fixtures (NEVER invent matchdays!)
+  const seasonSet = new Set();
+  const roundSet = new Set();
+  for (const f of tabPool) {
+    if (f.seasonDisplay) seasonSet.add(String(f.seasonDisplay));
+    if (f.round) {
+      if (!competitionFilter || competitionFilter === 'all' || String(f.competitionSlug || '').toLowerCase() === competitionFilter) {
+        roundSet.add(String(f.round));
+      }
+    }
+  }
+
+  // Apply dimension + horizon filters
+  const filtered = tabPool.filter(f => {
+    if (activeTab === 'UPCOMING' && !dateExact && !dateFrom && !dateTo) {
+      if (!calendarFixtureMatchesHorizon(f, horizon, nowMs, timeZone)) return false;
+    }
+    return matchesCommonDimensions(f);
+  });
+
+  // Sort: chronological ascending for Upcoming/Live, most-recent-first for Completed Results
+  filtered.sort((a, b) => {
+    if (activeTab === 'COMPLETED') {
+      return String(b.kickoffAt || '').localeCompare(String(a.kickoffAt || ''));
+    }
+    return String(a.kickoffAt || '').localeCompare(String(b.kickoffAt || ''));
+  });
+
+  const page = Math.max(1, parseInt(filters.page, 10) || 1);
+  const pageSize = Math.min(100, Math.max(5, parseInt(filters.pageSize, 10) || 24));
+  const totalFiltered = filtered.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+  const pagedFixtures = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  // Per-competition live fixture summary across all 92 monitored competitions
+  const compCounts = new Map();
+  for (const f of upcomingPool) {
+    const k = String(f.competitionSlug || '').toLowerCase();
+    const cur = compCounts.get(k) || { upcoming: 0, live: 0, completed: 0 };
+    cur.upcoming++;
+    compCounts.set(k, cur);
+  }
+  for (const f of livePool) {
+    const k = String(f.competitionSlug || '').toLowerCase();
+    const cur = compCounts.get(k) || { upcoming: 0, live: 0, completed: 0 };
+    cur.live++;
+    compCounts.set(k, cur);
+  }
+  for (const f of completedPool) {
+    const k = String(f.competitionSlug || '').toLowerCase();
+    const cur = compCounts.get(k) || { upcoming: 0, live: 0, completed: 0 };
+    cur.completed++;
+    compCounts.set(k, cur);
+  }
+
+  const competitions = DEFAULT_MONITORED_COMPETITIONS.map(c => {
+    const snap = (registrySnapshot && registrySnapshot[c.slug]) || {};
+    const cnt = compCounts.get(c.slug.toLowerCase()) || { upcoming: 0, live: 0, completed: 0 };
+    return {
+      apiId: c.apiId,
+      slug: c.slug,
+      name: c.name,
+      country: c.country,
+      tier: c.tier,
+      competitionType: c.competitionType,
+      inTopLeaguesElite: c.inTopLeaguesElite,
+      inCountryDirectory: c.inCountryDirectory,
+      logo: snap.logo || (c.apiId ? `https://media.api-sports.io/football/leagues/${c.apiId}.png` : ''),
+      seasonDisplay: snap.seasonDisplay || '2026-27',
+      scheduleStatus: snap.scheduleStatus || (cnt.upcoming > 0 ? 'PUBLISHED' : 'MONITORED'),
+      furthestCalendarDate: snap.furthestCalendarDate || null,
+      furthestDiscoveredFixtureDate: snap.furthestDiscoveredFixtureDate || null,
+      lastScannedAt: snap.lastScannedAt || null,
+      counts: cnt
+    };
+  });
+
+  return {
+    success: true,
+    activeTab,
+    timezone: timeZone,
+    calendarState: {
+      status: config.enabled ? 'ACTIVE' : 'PAUSED',
+      enabled: Boolean(config.enabled),
+      refreshIntervalMinutes: config.refreshIntervalMinutes || 15,
+      lastScanAt: config.lastScanAt,
+      lastSuccessfulScanAt: config.lastSuccessfulScanAt,
+      nextScheduledScanAt: config.enabled ? config.nextScheduledScanAt : null,
+      totalCyclesCompleted: config.totalCyclesCompleted || 0,
+      consecutiveFailures: config.consecutiveFailures || 0,
+      lastError: config.lastError || null,
+      furthestDiscoveredDate: config.furthestDiscoveredDate,
+      furthestCalendarDate: config.furthestCalendarDate,
+      monitoredCompetitionsCount: DEFAULT_MONITORED_COMPETITIONS.length,
+      noPermanentEndDate: true
+    },
+    tabCounts,
+    horizonCounts,
+    availableSeasons: Array.from(seasonSet).sort().reverse(),
+    availableRounds: Array.from(roundSet).sort().slice(0, 60),
+    competitions,
+    pagination: {
+      page,
+      pageSize,
+      totalFiltered,
+      totalPages
+    },
+    fixtures: pagedFixtures,
     scanLogs: (scanLogs || []).slice(0, 15)
   };
 }

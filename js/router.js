@@ -90,7 +90,15 @@
       viewId: 'view-matches',
       isMatchesDiscovery: true,
       liveOnly: true,
+      initialTab: 'LIVE',
       title: 'Live Football In-Play Tracker — DeepPredictBet',
+      navKey: 'matches'
+    },
+    '/matches/results': {
+      viewId: 'view-matches',
+      isMatchesDiscovery: true,
+      initialTab: 'COMPLETED',
+      title: 'Completed Football Results Calendar — DeepPredictBet',
       navKey: 'matches'
     },
     '/leagues': {
@@ -442,11 +450,12 @@
     }
 
     // Dynamic Parameterized Routes
-    // A. Match Detail (/match/:matchId)
-    const matchDetailRegex = /^\/match\/([a-zA-Z0-9_\-]+)$/i;
+    // A. Match Detail (/match/:matchId — supports canonical provider IDs like espn:769386)
+    const matchDetailRegex = /^\/match\/([a-zA-Z0-9_\-:.%]+)$/i;
     const matchDetailExec = norm.match(matchDetailRegex);
     if (matchDetailExec) {
-      const matchId = matchDetailExec[1];
+      let matchId = matchDetailExec[1];
+      try { matchId = decodeURIComponent(matchId); } catch (e) {}
       return {
         path: norm,
         config: {
@@ -459,11 +468,12 @@
       };
     }
 
-    // B. League Detail (/league/:leagueId)
-    const leagueDetailRegex = /^\/league\/([a-zA-Z0-9_\-]+)$/i;
+    // B. League Detail (/league/:leagueId — supports canonical slugs like ita.1, eng.1)
+    const leagueDetailRegex = /^\/league\/([a-zA-Z0-9_\-:.%]+)$/i;
     const leagueDetailExec = norm.match(leagueDetailRegex);
     if (leagueDetailExec) {
-      const leagueId = leagueDetailExec[1];
+      let leagueId = leagueDetailExec[1];
+      try { leagueId = decodeURIComponent(leagueId); } catch (e) {}
       return {
         path: norm,
         config: {
@@ -733,7 +743,7 @@
     // Update Universal Date Bar on dedicated dashboard views for clean command center focus
     const dateBar = document.getElementById('universal-date-bar-wrapper');
     if (dateBar) {
-      if (['view-my-deeppredict', 'view-founder-analytics', 'view-match-detail', 'view-ai-scout'].includes(targetViewId)) {
+      if (['view-my-deeppredict', 'view-founder-analytics', 'view-match-detail', 'view-ai-scout', 'view-matches'].includes(targetViewId)) {
         dateBar.style.display = 'none';
       } else {
         dateBar.style.display = 'flex';
@@ -761,7 +771,7 @@
     if (config.isMatchDetail && typeof window.renderMatchDetailPage === 'function') {
       window.renderMatchDetailPage(config.matchId);
     } else if (config.isMatchesDiscovery && typeof window.renderMatchesDiscoveryPage === 'function') {
-      window.renderMatchesDiscoveryPage({ liveOnly: config.liveOnly });
+      window.renderMatchesDiscoveryPage({ liveOnly: config.liveOnly, initialTab: config.initialTab });
     } else if (targetViewId === 'view-leagues' && typeof window.renderLeaguesPage === 'function') {
       window.renderLeaguesPage(config.isLeagueDetail ? config.leagueId : null);
     } else if (targetViewId === 'view-teams' && typeof window.renderTeamsPage === 'function') {

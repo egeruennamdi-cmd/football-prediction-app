@@ -137,89 +137,146 @@
     const container = document.getElementById('view-match-detail');
     if (!container) return;
 
-    const match = (typeof window.findMatchAnywhere === 'function' ? window.findMatchAnywhere(matchId) : null) ||
-                  ((window.MATCH_DATA && Array.isArray(window.MATCH_DATA)) ? window.MATCH_DATA.find(m => String(m.id) === String(matchId)) : null) ||
-                  ((window.MATCH_DATA && Array.isArray(window.MATCH_DATA)) ? window.MATCH_DATA[0] : null);
+    const cleanId = (() => {
+      try { return decodeURIComponent(String(matchId || '')).trim(); } catch (e) { return String(matchId || '').trim(); }
+    })();
 
-    if (match && (match.id || matchId)) {
-      if (!window._matchRegistry) window._matchRegistry = new Map();
-      window._matchRegistry.set(String(match.id || matchId), match);
-      window._currentMatchDetail = match;
+    const match =
+      (window._matchRegistry && (window._matchRegistry.get(cleanId) || window._matchRegistry.get(cleanId.replace(/^espn-/i, 'espn:')))) ||
+      (window.MatchDiscoveryCalendarEngine && typeof window.MatchDiscoveryCalendarEngine.findFixture === 'function'
+        ? window.MatchDiscoveryCalendarEngine.findFixture(cleanId)
+        : null) ||
+      (typeof window.findMatchAnywhere === 'function' ? window.findMatchAnywhere(cleanId) : null) ||
+      ((window.MATCH_DATA && Array.isArray(window.MATCH_DATA)) ? window.MATCH_DATA.find(m => String(m.id) === cleanId) : null);
+
+    // If deep-linked directly to a calendar/discovery fixture not yet in memory, resolve from /api/calendar/discovery
+    if (!match && cleanId && window.MatchDiscoveryCalendarEngine && typeof window.MatchDiscoveryCalendarEngine.fetchFixtureByIdFromApi === 'function' && !renderMatchDetailPage._fetchingIds?.has(cleanId)) {
+      if (!renderMatchDetailPage._fetchingIds) renderMatchDetailPage._fetchingIds = new Set();
+      renderMatchDetailPage._fetchingIds.add(cleanId);
+      container.innerHTML = `
+        <div class="glass-card" style="text-align:center; padding:48px 20px; border-radius:var(--radius-lg);">
+          <div style="font-size:2rem; margin-bottom:10px;">⚽</div>
+          <div style="font-weight:800; color:#ffffff; margin-bottom:6px;">Loading Verified Match Intelligence…</div>
+          <div style="font-size:0.82rem; color:#94a3b8;">Retrieving fixture record ${escapeHtml(cleanId)} from the active calendar ledger.</div>
+        </div>
+      `;
+      window.MatchDiscoveryCalendarEngine.fetchFixtureByIdFromApi(cleanId).then(resolved => {
+        renderMatchDetailPage._fetchingIds.delete(cleanId);
+        if (resolved) {
+          renderMatchDetailPage(cleanId);
+        } else {
+          renderMatchDetailNotFound(container, cleanId);
+        }
+      }).catch(() => {
+        renderMatchDetailPage._fetchingIds.delete(cleanId);
+        renderMatchDetailNotFound(container, cleanId);
+      });
+      return;
     }
 
     if (!match) {
-      container.innerHTML = `
-        <div class="empty-state-card glass-card" style="text-align: center; padding: 60px 20px;">
-          <div style="font-size: 3rem; margin-bottom: 12px;">⚽</div>
-          <h2 style="font-family: var(--font-display); font-size: 1.5rem; margin-bottom: 8px;">Match Not Found</h2>
-          <p style="color: var(--text-secondary); max-width: 420px; margin: 0 auto 20px;">We couldn't locate match record #${matchId}. It may have expired or is unavailable.</p>
-          <a href="/predictions" class="btn btn-primary" onclick="window.navigateTo('/predictions'); return false;">Explore Active Predictions</a>
-        </div>
-      `;
+      renderMatchDetailNotFound(container, cleanId);
       return;
+    }
+
+    if (match && (match.id || cleanId)) {
+      if (!window._matchRegistry) window._matchRegistry = new Map();
+      window._matchRegistry.set(String(match.id || cleanId), match);
+      window._currentMatchDetail = match;
     }
 
     const home = match.homeTeam?.name || (typeof match.homeTeam === 'string' ? match.homeTeam : 'Home Team');
     const away = match.awayTeam?.name || (typeof match.awayTeam === 'string' ? match.awayTeam : 'Away Team');
-    const homeLogo = match.homeTeam?.logo || '🔵';
-    const awayLogo = match.awayTeam?.logo || '🔴';
+    const homeLogo = match.homeTeam?.logo || '';
+    const awayLogo = match.awayTeam?.logo || '';
     const normLeague = (typeof window.normalizeLeague === 'function')
       ? window.normalizeLeague(match.league || match.leagueId, { country: match.country })
       : null;
-    const league = normLeague ? normLeague.name : (match.league || 'International Football');
+    const league = match.league || (normLeague ? normLeague.name : 'International Football');
     const leagueFlag = normLeague ? normLeague.flag : '🏆';
-    const leagueCountry = normLeague ? normLeague.country : (match.country || 'Global');
-    const leagueSeason = normLeague ? normLeague.seasonId : '2026/27';
-    const leagueCanonicalId = normLeague ? normLeague.id : (match.leagueId || 'all');
-    const time = match.time || '18:00';
-    const isLive = Boolean(match.isLive);
-    const score = match.score || (isLive ? (match.liveScore || '1 - 0') : 'VS');
+    const leagueCountry = match.country || (normLeague ? normLeague.country : 'Global');
+    const leagueSeason = match.seasonDisplay || (normLeague ? normLeague.seasonId : '2026/27');
+    const leagueCanonicalId = match.competitionSlug || (normLeague ? normLeague.id : (match.leagueId || 'all'));
+    const time = match.time || 'TBD';
+    const displayStatus = match.displayStatus || (match.isLive ? 'LIVE' : (match.isCompleted ? 'FULL-TIME' : 'UPCOMING'));
+    const isLive = Boolean(match.isLive || displayStatus === 'LIVE' || displayStatus === 'HALF-TIME');
+    const isCompleted = Boolean(match.isCompleted || ['FULL-TIME', 'AFTER EXTRA TIME', 'PENALTIES'].includes(displayStatus));
+    const score = match.score || ((match.scores && match.scores.home !== null && match.scores.away !== null) ? `${match.scores.home} - ${match.scores.away}` : 'VS');
 
-    // Safe predictions metrics
-    const pred1X2 = match.predictions || { home: 56, draw: 25, away: 19 };
-    const conf = match.confidence || Math.max(pred1X2.home || 50, pred1X2.away || 50);
-    const tip = match.prediction || match.tip || (pred1X2.home >= pred1X2.away ? `${home} Win (1)` : `${away} Win (2)`);
-    const odds = match.odds || (pred1X2.home >= 50 ? 1.75 : 2.10);
+    // Truthful metrics: NEVER fabricate probabilities, tips, confidence, odds, or form when absent!
+    const hasVerifiedProbs = Boolean(match.predictions && (match.predictions.home != null || match.predictions.homeWin != null));
+    const pred1X2 = hasVerifiedProbs ? {
+      home: Math.round(match.predictions.home ?? match.predictions.homeWin ?? 0),
+      draw: Math.round(match.predictions.draw ?? 0),
+      away: Math.round(match.predictions.away ?? match.predictions.awayWin ?? 0)
+    } : null;
+    const over25Prob = hasVerifiedProbs && match.predictions.over25 != null ? Number(match.predictions.over25) : null;
+    const bttsProb = hasVerifiedProbs && match.predictions.bttsYes != null ? Number(match.predictions.bttsYes) : null;
 
-    // Dynamic H2H & Form metrics
-    const hashStr = (home + away);
-    let seed = 0;
-    for (let i = 0; i < hashStr.length; i++) seed = (seed * 31 + hashStr.charCodeAt(i)) % 10000;
-    const over25Prob = 48 + (seed % 38);
-    const bttsProb = 45 + ((seed * 3) % 42);
-    const cornersAvg = (8.5 + (seed % 45) * 0.1).toFixed(1);
-    const cardsAvg = (3.2 + (seed % 28) * 0.1).toFixed(1);
+    const ev = match.evaluation || {};
+    const hasVerifiedPrediction = Boolean((match.prediction || match.tip) && (match.confidence || ev.confidence));
+    const tip = hasVerifiedPrediction ? (match.prediction || match.tip) : null;
+    const conf = hasVerifiedPrediction ? (match.confidence || ev.confidence) : null;
+    const oddsVal = ev.odds || match.oddsValue || (typeof match.odds === 'number' ? match.odds : null);
+    const structuredOdds = (match.odds && typeof match.odds === 'object') ? match.odds : null;
 
-    const isSaved = isMatchWatchlisted(match.id || matchId);
+    const homeFormStr = (match.homeTeam?.form || match.stats?.homeForm || '').replace(/[^WDL]/gi, '').toUpperCase();
+    const awayFormStr = (match.awayTeam?.form || match.stats?.awayForm || '').replace(/[^WDL]/gi, '').toUpperCase();
+    const homeRecordStr = match.homeTeam?.record || match.stats?.homeRecord?.summary || null;
+    const awayRecordStr = match.awayTeam?.record || match.stats?.awayRecord?.summary || null;
+    const keyEvents = Array.isArray(match.keyEvents) ? match.keyEvents : [];
+
+    const isSaved = isMatchWatchlisted(match.id || cleanId);
+    const safeMatchId = escapeQuotes(String(match.id || cleanId));
+
+    // Safe crest rendering (never prints raw base64/SVG text)
+    function renderSafeDetailCrest(logo, teamName, isHome) {
+      if (typeof logo === 'string' && (/^https?:\/\//i.test(logo) || logo.startsWith('/'))) {
+        return `<img src="${escapeHtml(logo)}" alt="${escapeHtml(teamName)}" style="width:52px;height:52px;object-fit:contain;display:block;" loading="lazy" onerror="this.style.display='none';">`;
+      }
+      if (typeof window !== 'undefined' && typeof window.renderTeamLogoHtml === 'function') {
+        return window.renderTeamLogoHtml(isHome ? (match.homeTeam || teamName) : (match.awayTeam || teamName), isHome, 52);
+      }
+      return `<div style="width:52px;height:52px;border-radius:50%;background:rgba(59,130,246,0.22);border:1px solid rgba(96,165,250,0.45);display:flex;align-items:center;justify-content:center;font-weight:900;color:#e2e8f0;">${escapeHtml(String(teamName || 'FC').slice(0, 2).toUpperCase())}</div>`;
+    }
+
+    function renderFormRings(formStr) {
+      if (!formStr) {
+        return `<div style="font-size:0.78rem; color:#94a3b8; font-style:italic;">Recent form not yet published by provider.</div>`;
+      }
+      return `<div style="display:flex; gap:6px;">${formStr.slice(-5).split('').map(ch => `<span class="form-badge-ring ${escapeHtml(ch)}">${escapeHtml(ch)}</span>`).join('')}</div>`;
+    }
 
     // Update document title for SEO & bookmarking
-    document.title = `${home} vs ${away} — AI Match Intelligence & Predictions | DeepPredictBet`;
+    document.title = `${home} vs ${away} — Match Intelligence | DeepPredictBet`;
 
     container.innerHTML = `
       <!-- Top Breadcrumb -->
-      <div class="match-detail-breadcrumb" style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 20px;">
+      <div class="match-detail-breadcrumb" style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 20px; flex-wrap:wrap;">
         <a href="/" onclick="window.navigateTo('/'); return false;" style="color: var(--primary); text-decoration: none; font-weight: 700;">Home</a>
         <span>›</span>
-        <a href="/predictions" onclick="window.navigateTo('/predictions'); return false;" style="color: var(--primary); text-decoration: none; font-weight: 700;">Predictions</a>
+        <a href="/matches" onclick="window.navigateTo('/matches'); return false;" style="color: var(--primary); text-decoration: none; font-weight: 700;">Match Discovery &amp; Live Calendar</a>
         <span>›</span>
-        <a href="/matches" onclick="window.navigateTo('/matches'); return false;" style="color: var(--primary); text-decoration: none; font-weight: 700;">Matches</a>
-        <span>›</span>
-        <span style="color: #ffffff; font-weight: 700;">${home} vs ${away}</span>
+        <span style="color: #ffffff; font-weight: 700;">${escapeHtml(home)} vs ${escapeHtml(away)}</span>
       </div>
 
       <!-- Match Hero Intelligence Card -->
       <div class="match-hero-card glass-card" style="padding: 28px 24px; border-radius: var(--radius-lg); background: linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(26, 104, 219, 0.15) 100%); border: 1px solid rgba(59, 130, 246, 0.3); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); margin-bottom: 28px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <a href="/league/${leagueCanonicalId}" onclick="window.navigateTo('/league/${leagueCanonicalId}'); return false;" class="badge" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 5px 12px; border-radius: 20px; font-weight: 800; font-size: 0.8rem; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
-              <span>${leagueFlag}</span> <span>${league}</span>
-              <span style="color: #94a3b8; font-weight: 600; font-size: 0.72rem;">• ${leagueCountry} (${leagueSeason})</span>
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap:wrap;">
+            <a href="/league/${encodeURIComponent(leagueCanonicalId)}" onclick="window.navigateTo('/league/${escapeQuotes(leagueCanonicalId)}'); return false;" class="badge" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 5px 12px; border-radius: 20px; font-weight: 800; font-size: 0.8rem; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+              <span>${leagueFlag}</span> <span>${escapeHtml(league)}</span>
+              <span style="color: #94a3b8; font-weight: 600; font-size: 0.72rem;">• ${escapeHtml(leagueCountry)} (${escapeHtml(leagueSeason)})</span>
             </a>
-            ${isLive ? `<span class="badge badge-danger" style="animation: pulse 1.5s infinite; font-weight: 900; padding: 5px 12px; border-radius: 20px;">● LIVE IN-PLAY</span>` : `<span style="font-size: 0.82rem; color: #94a3b8; font-weight: 700;">🕒 ${time}</span>`}
+            ${isLive
+              ? `<span class="badge badge-danger" style="animation: pulse 1.5s infinite; font-weight: 900; padding: 5px 12px; border-radius: 20px;">● ${escapeHtml(displayStatus)}${match.clock ? ` (${escapeHtml(match.clock)})` : ''}</span>`
+              : `<span class="badge" style="background:rgba(148,163,184,0.16); color:#e2e8f0; border:1px solid rgba(148,163,184,0.3); padding:5px 12px; border-radius:20px; font-size:0.78rem; font-weight:800;">${escapeHtml(displayStatus)}</span>`}
+            <span style="font-size: 0.82rem; color: #94a3b8; font-weight: 700;">🕒 ${escapeHtml(time)}</span>
+            ${match.venue ? `<span style="font-size:0.78rem; color:#94a3b8;">📍 ${escapeHtml(match.venue)}</span>` : ''}
           </div>
           
           <!-- Watchlist Action -->
-          <button type="button" class="btn ${isSaved ? 'btn-secondary active' : 'btn-secondary'}" onclick="window.toggleWatchlist('${match.id || matchId}', this)" style="display: flex; align-items: center; gap: 6px; padding: 6px 14px; font-size: 0.82rem; border-radius: 20px; font-weight: 700;">
+          <button type="button" class="btn ${isSaved ? 'btn-secondary active' : 'btn-secondary'}" onclick="window.toggleWatchlist('${safeMatchId}', this)" style="display: flex; align-items: center; gap: 6px; padding: 6px 14px; font-size: 0.82rem; border-radius: 20px; font-weight: 700;">
             <span>⭐</span> <span>${isSaved ? 'Saved in Watchlist' : 'Add to Watchlist'}</span>
           </button>
         </div>
@@ -229,206 +286,210 @@
           <!-- Home Team -->
           <div style="text-align: right;">
             <div style="display: flex; justify-content: flex-end; margin-bottom: 8px;">
-              ${(typeof window !== 'undefined' && typeof window.renderTeamLogoHtml === 'function')
-                ? window.renderTeamLogoHtml(match.homeTeam || home, true, 52)
-                : (typeof renderTeamLogoHtml === 'function'
-                    ? renderTeamLogoHtml(match.homeTeam || home, true, 52)
-                    : ((String(homeLogo).startsWith('http') || String(homeLogo).startsWith('data:image/') || String(homeLogo).startsWith('/'))
-                        ? `<img src="${homeLogo}" alt="${home}" style="width:52px;height:52px;object-fit:contain;display:block;" loading="lazy">`
-                        : `<div style="font-size: 2.2rem;">${(homeLogo && homeLogo.length <= 4 && !homeLogo.includes('data:') && !homeLogo.includes('<')) ? homeLogo : '⚽'}</div>`))}
+              ${renderSafeDetailCrest(homeLogo, home, true)}
             </div>
-            <h1 style="font-family: var(--font-display); font-size: 1.6rem; font-weight: 900; color: #ffffff; margin: 0; line-height: 1.2;">${home}</h1>
-            <span style="font-size: 0.78rem; color: #93c5fd; font-weight: 700; text-transform: uppercase;">Home Club</span>
+            <h1 style="font-family: var(--font-display); font-size: 1.55rem; font-weight: 900; color: #ffffff; margin: 0; line-height: 1.2;">${escapeHtml(home)}</h1>
+            <span style="font-size: 0.78rem; color: #93c5fd; font-weight: 700; text-transform: uppercase;">Home Club${homeRecordStr ? ` · ${escapeHtml(homeRecordStr)}` : ''}</span>
           </div>
 
           <!-- Score / Time Box -->
           <div style="padding: 12px 20px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--radius-md); min-width: 110px;">
             <div style="font-family: var(--font-display); font-size: 2rem; font-weight: 900; color: var(--accent-gold); letter-spacing: 2px;">
-              ${score}
+              ${escapeHtml(score)}
             </div>
             <div style="font-size: 0.72rem; color: #cbd5e1; font-weight: 700; text-transform: uppercase; margin-top: 4px;">
-              ${isLive ? 'Current Score' : 'Kickoff'}
+              ${isLive ? 'Live Score' : (isCompleted ? escapeHtml(displayStatus) : 'Scheduled')}
             </div>
           </div>
 
           <!-- Away Team -->
           <div style="text-align: left;">
             <div style="display: flex; justify-content: flex-start; margin-bottom: 8px;">
-              ${(typeof window !== 'undefined' && typeof window.renderTeamLogoHtml === 'function')
-                ? window.renderTeamLogoHtml(match.awayTeam || away, false, 52)
-                : (typeof renderTeamLogoHtml === 'function'
-                    ? renderTeamLogoHtml(match.awayTeam || away, false, 52)
-                    : ((String(awayLogo).startsWith('http') || String(awayLogo).startsWith('data:image/') || String(awayLogo).startsWith('/'))
-                        ? `<img src="${awayLogo}" alt="${away}" style="width:52px;height:52px;object-fit:contain;display:block;" loading="lazy">`
-                        : `<div style="font-size: 2.2rem;">${(awayLogo && awayLogo.length <= 4 && !awayLogo.includes('data:') && !awayLogo.includes('<')) ? awayLogo : '⚽'}</div>`))}
+              ${renderSafeDetailCrest(awayLogo, away, false)}
             </div>
-            <h1 style="font-family: var(--font-display); font-size: 1.6rem; font-weight: 900; color: #ffffff; margin: 0; line-height: 1.2;">${away}</h1>
-            <span style="font-size: 0.78rem; color: #93c5fd; font-weight: 700; text-transform: uppercase;">Away Club</span>
+            <h1 style="font-family: var(--font-display); font-size: 1.55rem; font-weight: 900; color: #ffffff; margin: 0; line-height: 1.2;">${escapeHtml(away)}</h1>
+            <span style="font-size: 0.78rem; color: #93c5fd; font-weight: 700; text-transform: uppercase;">Away Club${awayRecordStr ? ` · ${escapeHtml(awayRecordStr)}` : ''}</span>
           </div>
         </div>
 
-        <!-- AI Primary Callout Banner -->
-        <div style="background: rgba(16, 185, 129, 0.1); border: 1.5px solid rgba(16, 185, 129, 0.35); border-radius: var(--radius-md); padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
-          <div style="display: flex; align-items: center; gap: 12px;">
-            <span style="font-size: 1.8rem;">🤖</span>
-            <div>
-              <span style="font-size: 0.72rem; font-weight: 800; color: #34d399; text-transform: uppercase; letter-spacing: 0.5px; display: block;">Primary Algorithmic Prediction</span>
-              <span style="font-size: 1.2rem; font-weight: 900; color: #ffffff; font-family: var(--font-display);">${tip}</span>
+        <!-- Truthful AI Prediction / Status Callout Banner -->
+        ${hasVerifiedPrediction ? `
+          <div style="background: rgba(16, 185, 129, 0.1); border: 1.5px solid rgba(16, 185, 129, 0.35); border-radius: var(--radius-md); padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span style="font-size: 1.8rem;">🤖</span>
+              <div>
+                <span style="font-size: 0.72rem; font-weight: 800; color: #34d399; text-transform: uppercase; letter-spacing: 0.5px; display: block;">Verified AI Algorithmic Selection</span>
+                <span style="font-size: 1.2rem; font-weight: 900; color: #ffffff; font-family: var(--font-display);">${escapeHtml(tip)}</span>
+                ${ev.rationale ? `<div style="font-size:0.78rem; color:#cbd5e1; margin-top:4px;">${escapeHtml(ev.rationale)}</div>` : ''}
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 16px;">
+              <div style="text-align: right;">
+                <span style="font-size: 0.72rem; color: var(--text-muted); display: block; text-transform: uppercase;">Confidence</span>
+                <span style="font-size: 1.2rem; font-weight: 900; color: #38bdf8;">${conf}%</span>
+              </div>
+              ${oddsVal ? `
+                <div style="text-align: right;">
+                  <span style="font-size: 0.72rem; color: var(--text-muted); display: block; text-transform: uppercase;">Market Odds</span>
+                  <span style="font-size: 1.2rem; font-weight: 900; color: var(--accent-gold);">@${Number(oddsVal).toFixed(2)}</span>
+                </div>
+              ` : ''}
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 14px;">
-            <div style="text-align: right;">
-              <span style="font-size: 0.72rem; color: var(--text-muted); display: block; text-transform: uppercase;">Confidence</span>
-              <span style="font-size: 1.2rem; font-weight: 900; color: #38bdf8;">${conf}%</span>
-            </div>
-            <div style="text-align: right;">
-              <span style="font-size: 0.72rem; color: var(--text-muted); display: block; text-transform: uppercase;">Fair Odds</span>
-              <span style="font-size: 1.2rem; font-weight: 900; color: var(--accent-gold);">@${odds}</span>
+        ` : `
+          <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: var(--radius-md); padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span style="font-size:1.5rem;">${isCompleted ? '🏁' : '⏳'}</span>
+              <div>
+                <span style="font-size:0.74rem; font-weight:800; color:#60a5fa; text-transform:uppercase; display:block;">${isCompleted ? 'Verified Completed Result' : 'Prediction Status — ' + escapeHtml(match.scoutingStatus || 'AWAITING_DATA')}</span>
+                <span style="font-size:0.86rem; color:#cbd5e1;">${escapeHtml(ev.reason || (isCompleted ? 'Official final result verified from football data provider.' : 'This verified fixture is actively tracked; algorithmic predictions publish automatically once official odds and pre-match statistics are available.'))}</span>
+              </div>
             </div>
           </div>
-        </div>
+        `}
       </div>
 
       <!-- Quick Action Floating Bar -->
       <div class="match-action-toolbar" style="display: flex; gap: 12px; margin-bottom: 28px; flex-wrap: wrap;">
-        <button type="button" class="btn btn-primary add-to-slip-btn" id="match-detail-add-slip-btn" data-match-id="${match.id || matchId}" onclick="window.addMatchToSlip ? window.addMatchToSlip('${match.id || matchId}', event) : window.addMatchCardToBetslip('${match.id || matchId}', event)" style="flex: 1; min-width: 180px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; border: none; cursor: pointer; transition: all 0.2s ease;">
+        <button type="button" class="btn btn-primary add-to-slip-btn" id="match-detail-add-slip-btn" data-match-id="${escapeHtml(match.id || cleanId)}" onclick="window.addMatchToSlip ? window.addMatchToSlip('${safeMatchId}', event) : window.addMatchCardToBetslip('${safeMatchId}', event)" style="flex: 1; min-width: 180px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; border: none; cursor: pointer; transition: all 0.2s ease;">
           <span style="font-size: 1.1rem; line-height: 1; display: inline-flex; align-items: center;">➕</span> <span>Add to Slip</span>
         </button>
-        <button type="button" class="btn btn-secondary" onclick="window.openFanArenaModal ? window.openFanArenaModal('${match.id || matchId}', event) : openFanArenaModal('${match.id || matchId}', event)" style="flex: 1; min-width: 180px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(168, 85, 247, 0.15); border: 1.5px solid rgba(168, 85, 247, 0.4); color: #c084fc;">
-          <span>🗳️</span> <span>Fan Arena & Social Card</span>
+        <button type="button" class="btn btn-secondary" onclick="window.openFanArenaModal ? window.openFanArenaModal('${safeMatchId}', event) : openFanArenaModal('${safeMatchId}', event)" style="flex: 1; min-width: 180px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(168, 85, 247, 0.15); border: 1.5px solid rgba(168, 85, 247, 0.4); color: #c084fc;">
+          <span>🗳️</span> <span>Fan Arena &amp; Social Card</span>
         </button>
-        <button type="button" class="btn btn-secondary" onclick="window.addMatchToDoctor('${match.id || matchId}')" style="flex: 1; min-width: 180px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <button type="button" class="btn btn-secondary" onclick="window.addMatchToDoctor('${safeMatchId}')" style="flex: 1; min-width: 180px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
           <span>🩺</span> <span>Diagnose in Bet Doctor</span>
         </button>
-        <button type="button" class="btn btn-secondary" onclick="if(typeof openScoutModal==='function') openScoutModal('${match.id || matchId}')" style="flex: 1; min-width: 160px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <button type="button" class="btn btn-secondary" onclick="if(typeof openScoutModal==='function') openScoutModal('${safeMatchId}')" style="flex: 1; min-width: 160px; padding: 12px 18px; font-weight: 800; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px;">
           <span>💬</span> <span>Ask AI Scout About Match</span>
         </button>
       </div>
 
       <!-- Grid Layout: Deep Intelligence & Analysis -->
       <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 24px; margin-bottom: 32px;" class="match-intel-grid">
-        <!-- LEFT COLUMN: Predictions & Form -->
+        <!-- LEFT COLUMN: Verified Probabilities, Form & Events -->
         <div style="display: flex; flex-direction: column; gap: 24px;">
-          <!-- 1. AI Comprehensive Market Probabilities -->
+          <!-- 1. Calibrated Market Probabilities -->
           <div class="glass-card" style="padding: 22px; border-radius: var(--radius-md);">
             <h3 style="font-family: var(--font-display); font-size: 1.15rem; margin-bottom: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-              <span>🔮</span> DeepPredict Comprehensive Market Probabilities
+              <span>🔮</span> DeepPredict Verified Market Probabilities
             </h3>
 
-            <!-- 1X2 Probabilities Bar -->
-            <div style="margin-bottom: 20px;">
-              <div style="display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 800; margin-bottom: 6px;">
-                <span>Home: ${pred1X2.home || 50}%</span>
-                <span>Draw: ${pred1X2.draw || 25}%</span>
-                <span>Away: ${pred1X2.away || 25}%</span>
-              </div>
-              <div style="height: 12px; border-radius: 6px; overflow: hidden; display: flex; background: rgba(255,255,255,0.06);">
-                <div style="width: ${pred1X2.home || 50}%; background: #2563eb;" title="Home Win"></div>
-                <div style="width: ${pred1X2.draw || 25}%; background: #64748b;" title="Draw"></div>
-                <div style="width: ${pred1X2.away || 25}%; background: #10b981;" title="Away Win"></div>
-              </div>
-            </div>
-
-            <!-- Market Matrix -->
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); padding: 12px 14px; border-radius: 8px;">
-                <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Over 2.5 Goals</span>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                  <span style="font-size: 1.1rem; font-weight: 800; color: #ffffff;">${over25Prob}%</span>
-                  <span class="badge" style="background: rgba(16,185,129,0.15); color: #34d399; font-size: 0.75rem;">${over25Prob > 55 ? 'HIGH VALUE' : 'MODERATE'}</span>
+            ${pred1X2 ? `
+              <!-- 1X2 Probabilities Bar -->
+              <div style="margin-bottom: 20px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 800; margin-bottom: 6px;">
+                  <span>Home: ${pred1X2.home}%</span>
+                  <span>Draw: ${pred1X2.draw}%</span>
+                  <span>Away: ${pred1X2.away}%</span>
+                </div>
+                <div style="height: 12px; border-radius: 6px; overflow: hidden; display: flex; background: rgba(255,255,255,0.06);">
+                  <div style="width: ${pred1X2.home}%; background: #2563eb;" title="Home Win"></div>
+                  <div style="width: ${pred1X2.draw}%; background: #64748b;" title="Draw"></div>
+                  <div style="width: ${pred1X2.away}%; background: #10b981;" title="Away Win"></div>
                 </div>
               </div>
 
-              <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); padding: 12px 14px; border-radius: 8px;">
-                <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Both Teams To Score</span>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                  <span style="font-size: 1.1rem; font-weight: 800; color: #ffffff;">${bttsProb}%</span>
-                  <span class="badge" style="background: rgba(59,130,246,0.15); color: #60a5fa; font-size: 0.75rem;">${bttsProb > 52 ? 'YES PREFERRED' : 'NO SKEWED'}</span>
+              <!-- Market Matrix -->
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+                <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); padding: 12px 14px; border-radius: 8px;">
+                  <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Over 2.5 Goals (Poisson)</span>
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
+                    <span style="font-size: 1.1rem; font-weight: 800; color: #ffffff;">${over25Prob != null ? `${over25Prob}%` : 'Unavailable'}</span>
+                    ${over25Prob != null ? `<span class="badge" style="background: rgba(16,185,129,0.15); color: #34d399; font-size: 0.72rem;">${over25Prob > 55 ? 'OVER LEAN' : 'BALANCED'}</span>` : ''}
+                  </div>
                 </div>
-              </div>
 
-              <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); padding: 12px 14px; border-radius: 8px;">
-                <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Corners Projection</span>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                  <span style="font-size: 1.1rem; font-weight: 800; color: #ffffff;">${cornersAvg} Avg</span>
-                  <span class="badge" style="background: rgba(234,179,8,0.15); color: #fbbf24; font-size: 0.75rem;">O 8.5 Corners</span>
+                <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); padding: 12px 14px; border-radius: 8px;">
+                  <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Both Teams To Score (Poisson)</span>
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
+                    <span style="font-size: 1.1rem; font-weight: 800; color: #ffffff;">${bttsProb != null ? `${bttsProb}%` : 'Unavailable'}</span>
+                    ${bttsProb != null ? `<span class="badge" style="background: rgba(59,130,246,0.15); color: #60a5fa; font-size: 0.72rem;">${bttsProb > 52 ? 'YES LEAN' : 'NO LEAN'}</span>` : ''}
+                  </div>
                 </div>
-              </div>
 
-              <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); padding: 12px 14px; border-radius: 8px;">
-                <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Cards & Bookings</span>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
-                  <span style="font-size: 1.1rem; font-weight: 800; color: #ffffff;">${cardsAvg} Cards</span>
-                  <span class="badge" style="background: rgba(239,68,68,0.15); color: #f87171; font-size: 0.75rem;">U 4.5 Cards</span>
+                <div style="background: rgba(255,255,255,0.02); border: 1px dashed rgba(148,163,184,0.2); padding: 12px 14px; border-radius: 8px;">
+                  <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Corners Projection</span>
+                  <div style="font-size:0.78rem; color:#94a3b8; margin-top:6px;">Not yet published by provider for this fixture.</div>
+                </div>
+
+                <div style="background: rgba(255,255,255,0.02); border: 1px dashed rgba(148,163,184,0.2); padding: 12px 14px; border-radius: 8px;">
+                  <span style="font-size: 0.72rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Cards &amp; Bookings</span>
+                  <div style="font-size:0.78rem; color:#94a3b8; margin-top:6px;">Not yet published by provider for this fixture.</div>
                 </div>
               </div>
-            </div>
+            ` : `
+              <div style="background:rgba(255,255,255,0.02); border:1px dashed rgba(148,163,184,0.25); padding:16px; border-radius:10px; font-size:0.84rem; color:#94a3b8; line-height:1.55;">
+                Calibrated Poisson 1X2, Over/Under, and BTTS probabilities are not yet available for this fixture. They calculate automatically once the football data provider publishes verified bookmaker odds and pre-match team records.
+              </div>
+            `}
           </div>
 
-          <!-- 2. AI Tactical Briefing -->
-          <div class="glass-card" style="padding: 22px; border-radius: var(--radius-md);">
-            <h3 style="font-family: var(--font-display); font-size: 1.15rem; margin-bottom: 14px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-              <span>📝</span> AI Scout Tactical Briefing
-            </h3>
-            <p style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.6; margin-bottom: 12px;">
-              <b>${home}</b> enters this fixture holding home territorial advantage, demonstrating sharp attacking efficiency with an average expected goals (xG) of ${(1.4 + (seed % 9) * 0.1).toFixed(2)}. Their midfield control is expected to test <b>${away}</b>'s defensive transition structure early in the first half.
-            </p>
-            <p style="color: #cbd5e1; font-size: 0.88rem; line-height: 1.6; margin-bottom: 0;">
-              Conversely, <b>${away}</b> creates threat through rapid counter-attacks and set pieces. Historical data indicates that when these teams clash under current tactical setups, goal expectancy trends toward <b>${over25Prob > 52 ? 'high scoring tempo' : 'controlled tactical balance'}</b>.
-            </p>
-          </div>
+          ${keyEvents.length > 0 ? `
+            <!-- Match Events Timeline -->
+            <div class="glass-card" style="padding: 22px; border-radius: var(--radius-md);">
+              <h3 style="font-family: var(--font-display); font-size: 1.15rem; margin-bottom: 14px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
+                <span>⚡</span> Verified Match Events
+              </h3>
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                ${keyEvents.map(ke => `
+                  <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:8px; background:rgba(255,255,255,0.03); font-size:0.82rem;">
+                    <span>${ke.scoringPlay ? '⚽' : (ke.redCard ? '🟥' : (ke.yellowCard ? '🟨' : '•'))} <b style="color:#ffffff;">${escapeHtml(ke.player || ke.type || 'Event')}</b> <span style="color:#94a3b8;">(${escapeHtml(ke.type || 'Match Event')})</span></span>
+                    <span style="color:#60a5fa; font-weight:800;">${escapeHtml(ke.clock || '')}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
 
-          <!-- 3. Form & Head to Head Summary -->
+          <!-- 2. Recent Form & Verified Team Records -->
           <div class="glass-card" style="padding: 22px; border-radius: var(--radius-md);">
             <h3 style="font-family: var(--font-display); font-size: 1.15rem; margin-bottom: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-              <span>⚔️</span> Recent Form & H2H Trend
+              <span>⚔️</span> Verified Team Form &amp; Season Records
             </h3>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
               <div>
-                <div style="font-weight: 800; color: #93c5fd; font-size: 0.84rem; margin-bottom: 8px;">${home} (Last 5)</div>
-                <div style="display: flex; gap: 6px;">
-                  <span class="form-badge-ring W">W</span>
-                  <span class="form-badge-ring W">W</span>
-                  <span class="form-badge-ring D">D</span>
-                  <span class="form-badge-ring W">W</span>
-                  <span class="form-badge-ring L">L</span>
-                </div>
+                <div style="font-weight: 800; color: #93c5fd; font-size: 0.84rem; margin-bottom: 8px;">${escapeHtml(home)} ${homeRecordStr ? `(${escapeHtml(homeRecordStr)})` : ''}</div>
+                ${renderFormRings(homeFormStr)}
               </div>
               <div>
-                <div style="font-weight: 800; color: #fca5a5; font-size: 0.84rem; margin-bottom: 8px;">${away} (Last 5)</div>
-                <div style="display: flex; gap: 6px;">
-                  <span class="form-badge-ring W">W</span>
-                  <span class="form-badge-ring D">D</span>
-                  <span class="form-badge-ring L">L</span>
-                  <span class="form-badge-ring W">W</span>
-                  <span class="form-badge-ring D">D</span>
-                </div>
+                <div style="font-weight: 800; color: #fca5a5; font-size: 0.84rem; margin-bottom: 8px;">${escapeHtml(away)} ${awayRecordStr ? `(${escapeHtml(awayRecordStr)})` : ''}</div>
+                ${renderFormRings(awayFormStr)}
               </div>
+            </div>
+            <div style="margin-top:14px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.06); font-size:0.75rem; color:#94a3b8;">
+              Head-to-head and advanced tactical stats are displayed strictly when verified provider data is available.
             </div>
           </div>
         </div>
 
-        <!-- RIGHT COLUMN: Bookmaker Odds & Market Tools -->
+        <!-- RIGHT COLUMN: Verified Bookmaker Odds & Navigation -->
         <div style="display: flex; flex-direction: column; gap: 24px;">
-          <!-- Bookmakers Comparison -->
           <div class="glass-card" style="padding: 22px; border-radius: var(--radius-md);">
             <h3 style="font-family: var(--font-display); font-size: 1.05rem; margin-bottom: 14px; color: #ffffff;">
-              ⚖️ Live Bookmaker Odds
+              ⚖️ Verified Market Odds
             </h3>
-            <div style="display: flex; flex-direction: column; gap: 10px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(255,255,255,0.03); border-radius: 6px; font-size: 0.82rem;">
-                <span style="font-weight: 700;">Bet365</span>
-                <span style="color: var(--accent-gold); font-weight: 800;">1: @${(odds * 0.98).toFixed(2)} | 2: @${(odds * 1.05).toFixed(2)}</span>
+            ${structuredOdds && (structuredOdds.home || structuredOdds.over25) ? `
+              <div style="font-size:0.74rem; color:#94a3b8; margin-bottom:10px;">Provider: <b style="color:#e2e8f0;">${escapeHtml(structuredOdds.provider || 'Market Feed')}</b></div>
+              <div style="display: flex; flex-direction: column; gap: 10px;">
+                ${structuredOdds.home && structuredOdds.draw && structuredOdds.away ? `
+                  <div style="display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; background: rgba(255,255,255,0.03); border-radius: 6px; font-size: 0.82rem;">
+                    <span style="font-weight: 700;">1X2 Result</span>
+                    <span style="color: var(--accent-gold); font-weight: 800;">1: @${Number(structuredOdds.home).toFixed(2)} | X: @${Number(structuredOdds.draw).toFixed(2)} | 2: @${Number(structuredOdds.away).toFixed(2)}</span>
+                  </div>
+                ` : ''}
+                ${structuredOdds.over25 && structuredOdds.under25 ? `
+                  <div style="display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; background: rgba(255,255,255,0.03); border-radius: 6px; font-size: 0.82rem;">
+                    <span style="font-weight: 700;">Totals 2.5 Goals</span>
+                    <span style="color: var(--accent-gold); font-weight: 800;">O2.5: @${Number(structuredOdds.over25).toFixed(2)} | U2.5: @${Number(structuredOdds.under25).toFixed(2)}</span>
+                  </div>
+                ` : ''}
               </div>
-              <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(255,255,255,0.03); border-radius: 6px; font-size: 0.82rem;">
-                <span style="font-weight: 700;">1xBet</span>
-                <span style="color: var(--accent-gold); font-weight: 800;">1: @${(odds * 1.01).toFixed(2)} | 2: @${(odds * 0.99).toFixed(2)}</span>
+            ` : `
+              <div style="padding:12px; border-radius:8px; border:1px dashed rgba(148,163,184,0.25); font-size:0.8rem; color:#94a3b8; line-height:1.5;">
+                Verified bookmaker odds have not yet been published for this fixture. DeepPredictBet never fabricates placeholder bookmaker prices.
               </div>
-              <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(255,255,255,0.03); border-radius: 6px; font-size: 0.82rem;">
-                <span style="font-weight: 700;">Bet9ja</span>
-                <span style="color: var(--accent-gold); font-weight: 800;">1: @${(odds * 0.97).toFixed(2)} | 2: @${(odds * 1.02).toFixed(2)}</span>
-              </div>
-            </div>
+            `}
             <a href="/converter" onclick="window.navigateTo('/converter'); return false;" class="btn btn-secondary" style="width: 100%; margin-top: 14px; font-size: 0.78rem; text-align: center; display: block; padding: 8px;">
               🔄 Convert Slip Codes
             </a>
@@ -441,13 +502,13 @@
             </h3>
             <div style="display: flex; flex-direction: column; gap: 8px;">
               <a href="/matches" onclick="window.navigateTo('/matches'); return false;" style="color: #93c5fd; text-decoration: none; font-size: 0.85rem; font-weight: 700; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06);">
-                ⚽ All Fixtures & Calendar →
+                ⚽ Match Discovery &amp; Live Calendar →
               </a>
               <a href="/leagues" onclick="window.navigateTo('/leagues'); return false;" style="color: #93c5fd; text-decoration: none; font-size: 0.85rem; font-weight: 700; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06);">
                 🏆 Leagues Directory →
               </a>
-              <a href="/teams" onclick="window.navigateTo('/teams'); return false;" style="color: #93c5fd; text-decoration: none; font-size: 0.85rem; font-weight: 700; padding: 6px 0;">
-                👥 Clubs & Teams Directory →
+              <a href="/results" onclick="window.navigateTo('/results'); return false;" style="color: #93c5fd; text-decoration: none; font-size: 0.85rem; font-weight: 700; padding: 6px 0;">
+                🏁 Football Results Centre →
               </a>
             </div>
           </div>
@@ -456,78 +517,32 @@
     `;
   }
 
-  // 4. Dedicated Match Discovery Hub (/matches, /matches/live)
+  function renderMatchDetailNotFound(container, cleanId) {
+    container.innerHTML = `
+      <div class="empty-state-card glass-card" style="text-align: center; padding: 60px 20px;">
+        <div style="font-size: 3rem; margin-bottom: 12px;">⚽</div>
+        <h2 style="font-family: var(--font-display); font-size: 1.5rem; margin-bottom: 8px;">Match Not Found</h2>
+        <p style="color: var(--text-secondary); max-width: 440px; margin: 0 auto 20px;">We couldn't locate verified match record #${escapeHtml(cleanId)}. It may have expired or is not yet published.</p>
+        <a href="/matches" class="btn btn-primary" onclick="window.navigateTo('/matches'); return false;">Return to Match Discovery &amp; Live Calendar</a>
+      </div>
+    `;
+  }
+
+  // 4. Dedicated Match Discovery & Live Calendar (/matches, /matches/live, /matches/results)
   function renderMatchesDiscoveryPage(options = {}) {
     const container = document.getElementById('view-matches');
     if (!container) return;
 
-    const allMatches = (window.MATCH_DATA && Array.isArray(window.MATCH_DATA)) ? window.MATCH_DATA : [];
-    const isLiveOnly = Boolean(options.liveOnly);
-    const displayMatches = isLiveOnly ? allMatches.filter(m => m.isLive) : allMatches;
+    if (window.MatchDiscoveryCalendarEngine && typeof window.MatchDiscoveryCalendarEngine.mountCalendarPage === 'function') {
+      window.MatchDiscoveryCalendarEngine.mountCalendarPage(container, options);
+      return;
+    }
 
     container.innerHTML = `
-      <div style="margin-bottom: 24px;">
-        <div style="font-size: 0.75rem; color: var(--text-secondary); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;">
-          <a href="/" onclick="window.navigateTo('/'); return false;" style="color: var(--primary); text-decoration: none;">Home</a> › Matches
-        </div>
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 14px;">
-          <div>
-            <h2 class="view-panel-title" style="font-family: var(--font-display); font-size: 1.8rem; font-weight: 900; color: var(--text-primary); margin: 0;">
-              ⚽ Match Discovery & Live Calendar
-            </h2>
-            <p style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 4px;">
-              Explore fixtures across top international leagues, track live scores, and open flagship match intelligence pages.
-            </p>
-          </div>
-
-          <!-- Secondary Filter Switcher -->
-          <div class="tabs-container">
-            <button type="button" class="tab-btn ${!isLiveOnly ? 'active' : ''}" onclick="window.navigateTo('/matches')">
-              All Fixtures (${allMatches.length})
-            </button>
-            <button type="button" class="tab-btn ${isLiveOnly ? 'active' : ''}" onclick="window.navigateTo('/matches/live')" style="display: flex; align-items: center; gap: 6px;">
-              <span style="color: var(--danger); animation: pulse 1.5s infinite;">●</span> Live In-Play (${allMatches.filter(m => m.isLive).length})
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Match Cards Grid -->
-      <div class="matches-discovery-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px;">
-        ${displayMatches.map(m => {
-          const home = m.homeTeam?.name || (typeof m.homeTeam === 'string' ? m.homeTeam : 'Home');
-          const away = m.awayTeam?.name || (typeof m.awayTeam === 'string' ? m.awayTeam : 'Away');
-          const tip = m.prediction || m.tip || '1X2';
-          const conf = m.confidence || 85;
-          const matchUrl = `/match/${m.id}`;
-
-          return `
-            <div class="glass-card match-discovery-card" style="padding: 16px; border-radius: var(--radius-md); display: flex; flex-direction: column; justify-content: space-between; transition: transform 0.2s ease, border-color 0.2s ease; border: 1px solid rgba(255,255,255,0.08);">
-              <div>
-                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; color: var(--text-secondary); margin-bottom: 12px;">
-                  <span style="font-weight: 700; color: #93c5fd;">🏆 ${m.league || 'League'}</span>
-                  <span>${m.isLive ? '<b style="color: var(--danger);">● LIVE</b>' : `🕒 ${m.time || '18:00'}`}</span>
-                </div>
-                <div style="margin-bottom: 14px;">
-                  <div style="font-weight: 800; font-size: 1.05rem; color: #ffffff; margin-bottom: 4px;">${home}</div>
-                  <div style="font-weight: 800; font-size: 1.05rem; color: #ffffff;">${away}</div>
-                </div>
-                <div style="background: rgba(255,255,255,0.03); padding: 8px 12px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; margin-bottom: 14px;">
-                  <span style="color: #38bdf8; font-weight: 700;">Tip: ${tip}</span>
-                  <span style="color: #34d399; font-weight: 800;">${conf}% Conf</span>
-                </div>
-              </div>
-              <div style="display: flex; gap: 8px;">
-                <a href="${matchUrl}" onclick="window.navigateTo('${matchUrl}'); return false;" class="btn btn-primary" style="flex: 1; text-align: center; font-size: 0.78rem; padding: 8px 12px; border-radius: 8px; font-weight: 800; text-decoration: none;">
-                  Match Intel →
-                </a>
-                <button type="button" class="btn btn-secondary" onclick="window.toggleWatchlist('${m.id}', this)" title="Watchlist" style="padding: 8px 12px; border-radius: 8px;">
-                  ⭐
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('')}
+      <div class="glass-card" style="padding: 36px 20px; text-align:center; border-radius:var(--radius-md);">
+        <div style="font-size:2rem; margin-bottom:8px;">⚽</div>
+        <h2 style="font-family:var(--font-display); color:#ffffff; margin:0 0 8px 0;">Match Discovery &amp; Live Calendar</h2>
+        <p style="color:#94a3b8; font-size:0.85rem;">Initializing continuous future fixture discovery engine…</p>
       </div>
     `;
   }

@@ -11,18 +11,20 @@
 import {
   runContinuousDiscoveryCycle,
   readDiscoveryState,
-  computeDiscoveryCounts
+  computeDiscoveryCounts,
+  computeCalendarTabCounts
 } from '../../functions/api/scout/_discoveryEngine.js';
 
 export default {
   /**
    * Persistent Cloudflare Cron Trigger (runs every 15 minutes 24/7 with zero browser dependency)
+   * Continuously synchronises both AI Scout and Match Discovery & Live Calendar across 92+ competitions.
    */
   async scheduled(event, env, ctx) {
     const work = runContinuousDiscoveryCycle(env, {
       trigger: 'CRON',
       includeDeepHorizon: true,
-      batchSize: 10
+      batchSize: 12
     }).then(res => {
       console.log('[AI Scout Cron]', JSON.stringify({
         cron: event && event.cron ? event.cron : '*/15 * * * *',
@@ -52,6 +54,7 @@ export default {
     if (url.pathname === '/health' || url.pathname === '/') {
       const state = await readDiscoveryState(env && env.USERS_KV ? env.USERS_KV : null);
       const counts = computeDiscoveryCounts(state.fixturesMap, state.registrySnapshot);
+      const tabCounts = computeCalendarTabCounts(state.fixturesMap);
       return new Response(JSON.stringify({
         service: 'deeppredictbet-ai-scout-cron',
         schedule: '*/15 * * * *',
@@ -61,7 +64,8 @@ export default {
         totalCyclesCompleted: state.config.totalCyclesCompleted,
         furthestDiscoveredDate: state.config.furthestDiscoveredDate,
         furthestCalendarDate: state.config.furthestCalendarDate,
-        counts
+        counts,
+        tabCounts
       }), {
         status: 200,
         headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }
