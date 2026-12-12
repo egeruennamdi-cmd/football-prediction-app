@@ -463,12 +463,15 @@ function resolveFixtureRecommendation(fx, mappedMarkets, topTipsByFixture, prefe
 
   // 3. Bet Generator Intelligent Market Selection (selects highest implied-stability available verified market)
   if (avail.length > 0 && (src === 'AUTO' || src === 'BET_GENERATOR')) {
-    // Prefer verified Double Chance / 1X2 favorite within sane range [1.20 .. 2.80]
-    const dcCandidates = avail.filter(m => (m.marketId === 'dc1x' || m.marketId === 'dcx2') && m.odds >= 1.18 && m.odds <= 2.20);
-    const resultCandidates = avail.filter(m => (m.marketId === 'win1' || m.marketId === 'win2') && m.odds >= 1.30 && m.odds <= 2.75);
+    // Prefer verified Double Chance / 1X2 / DNB favorite within sane range [1.14 .. 2.75] — NEVER pick extreme longshots over favorites!
+    const resultCandidates = avail.filter(m => (m.marketId === 'win1' || m.marketId === 'win2') && m.odds >= 1.22 && m.odds <= 2.65);
+    const dcCandidates = avail.filter(m => (m.marketId === 'dc1x' || m.marketId === 'dcx2' || m.marketId === 'dc12') && m.odds >= 1.14 && m.odds <= 2.10);
+    const dnbCandidates = avail.filter(m => (m.marketId === 'dnb_home' || m.marketId === 'dnb_away') && m.odds >= 1.16 && m.odds <= 2.20);
+    const saneFallback = [...avail].sort((a, b) => Math.abs(a.odds - 1.50) - Math.abs(b.odds - 1.50));
     const pick = (resultCandidates.sort((a, b) => a.odds - b.odds)[0])
       || (dcCandidates.sort((a, b) => a.odds - b.odds)[0])
-      || avail[0];
+      || (dnbCandidates.sort((a, b) => a.odds - b.odds)[0])
+      || saneFallback[0];
     const impliedProb = pick && pick.odds ? Number(((1 / pick.odds) * 100).toFixed(1)) : null;
     return {
       source: SELECTION_SOURCES.BET_GENERATOR,

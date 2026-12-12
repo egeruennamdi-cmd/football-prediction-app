@@ -523,32 +523,36 @@
         const leagueCode = compAbbrev(item.competitionName);
 
         const rightEdge = padX + boxW - 16;
-        const oddsBoxW = showOdds ? 104 : 0;
-        const tipBoxW = isWide ? 290 : 210;
+        const oddsBoxW = showOdds ? 102 : 0;
+        const tipBoxW = isWide ? 280 : 184;
         const oddsX = rightEdge - oddsBoxW;
         const tipX = oddsX - (showOdds ? 10 : 0) - tipBoxW;
 
         const koTime = item.timeLabel || '';
-        const teamCenterX = padX + 148 + ((tipX - (padX + 148)) / 2);
-        const maxTeamChars = isWide ? 24 : 15;
+        const fixLeft = padX + 126;
+        const fixRight = tipX - 10;
+        const teamCenterX = fixLeft + ((fixRight - fixLeft) / 2);
+        const homeBadgeX = fixLeft + 18;
+        const awayBadgeX = fixRight - 18;
+        const maxTeamChars = isWide ? 24 : 13;
 
         svg += `
           <g>
             <rect x="${padX + 14}" y="${curY + 3}" width="${boxW - 28}" height="${rowH - 6}" rx="12" fill="${bg}" stroke="rgba(148,163,184,0.16)" stroke-width="1" />
 
             <!-- Country & League Tag -->
-            <rect x="${padX + 24}" y="${curY + 13}" width="44" height="22" rx="6" fill="${cCol}" fill-opacity="0.24" stroke="${cCol}" stroke-width="1" />
-            <text x="${padX + 46}" y="${curY + 28}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">${escXml(cCode)}</text>
-            <text x="${padX + 76}" y="${curY + 28}" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12">${escXml(leagueCode)}</text>
+            <rect x="${padX + 24}" y="${curY + 13}" width="42" height="22" rx="6" fill="${cCol}" fill-opacity="0.24" stroke="${cCol}" stroke-width="1" />
+            <text x="${padX + 45}" y="${curY + 28}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">${escXml(cCode)}</text>
+            <text x="${padX + 72}" y="${curY + 28}" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12">${escXml(leagueCode)}</text>
             <text x="${padX + 24}" y="${curY + 50}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12">${escXml(koTime || truncate(item.competitionName, 14))}</text>
 
-            <!-- Home Team + Crest vs Away Team + Crest -->
-            ${renderClubBadgeSvg(teamCenterX - (isWide ? 195 : 138), curY + 33, 15, item.homeTeam)}
-            <text x="${teamCenterX - 24}" y="${curY + 38}" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 16}">${escXml(truncate(item.homeTeam, maxTeamChars))}</text>
-            <rect x="${teamCenterX - 16}" y="${curY + 21}" width="32" height="24" rx="7" fill="rgba(59,130,246,0.18)" />
-            <text x="${teamCenterX}" y="${curY + 37}" text-anchor="middle" fill="#60a5fa" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="12">VS</text>
-            <text x="${teamCenterX + 24}" y="${curY + 38}" text-anchor="start" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 16}">${escXml(truncate(item.awayTeam, maxTeamChars))}</text>
-            ${renderClubBadgeSvg(teamCenterX + (isWide ? 195 : 138), curY + 33, 15, item.awayTeam)}
+            <!-- Home Team + Crest vs Away Team + Crest (Zero Overlap Guaranteed) -->
+            ${renderClubBadgeSvg(homeBadgeX, curY + 33, 14, item.homeTeam)}
+            <text x="${teamCenterX - 20}" y="${curY + 38}" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 14.5}">${escXml(truncate(item.homeTeam, maxTeamChars))}</text>
+            <rect x="${teamCenterX - 15}" y="${curY + 21}" width="30" height="24" rx="7" fill="rgba(59,130,246,0.18)" />
+            <text x="${teamCenterX}" y="${curY + 37}" text-anchor="middle" fill="#60a5fa" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">VS</text>
+            <text x="${teamCenterX + 20}" y="${curY + 38}" text-anchor="start" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 14.5}">${escXml(truncate(item.awayTeam, maxTeamChars))}</text>
+            ${renderClubBadgeSvg(awayBadgeX, curY + 33, 14, item.awayTeam)}
 
             <!-- Selected Market Pill -->
             <rect x="${tipX}" y="${curY + 13}" width="${tipBoxW}" height="40" rx="10" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-opacity="0.7" stroke-width="1.2" />
@@ -1271,20 +1275,25 @@
     const reg = root.UniversalCompetitionRegistry;
 
     if (reg && typeof reg.getAllCompetitions === 'function') {
-      const all = reg.getAllCompetitions();
-      return all.map(c => {
-        const srv = serverBySlug.get(String(c.slug || '').toLowerCase());
-        return {
-          slug: c.slug || c.id,
-          apiId: c.providerId || (srv && srv.apiId) || null,
-          name: c.name,
-          country: c.country || 'International',
-          tier: c.tier || 'TIER_1',
-          inTopLeaguesElite: Boolean(c.inTopLeaguesElite),
-          inCountryDirectory: Boolean(c.inCountryDirectory),
-          providerOperational: Boolean(srv || c.providerOperational)
-        };
-      });
+      let all = reg.getAllCompetitions();
+      if ((!all || all.length === 0) && typeof reg.syncRegistry === 'function') {
+        try { reg.syncRegistry(); all = reg.getAllCompetitions(); } catch (e) {}
+      }
+      if (Array.isArray(all) && all.length > 0) {
+        return all.map(c => {
+          const srv = serverBySlug.get(String(c.slug || '').toLowerCase());
+          return {
+            slug: c.slug || c.id,
+            apiId: c.providerId || (srv && srv.apiId) || null,
+            name: c.name,
+            country: c.country || 'International',
+            tier: c.tier || 'TIER_1',
+            inTopLeaguesElite: Boolean(c.inTopLeaguesElite),
+            inCountryDirectory: Boolean(c.inCountryDirectory),
+            providerOperational: Boolean(srv || c.providerOperational)
+          };
+        });
+      }
     }
     return serverComps;
   }
@@ -1374,34 +1383,34 @@
           <div style="display: flex; flex-direction: column; gap: 14px;">
 
             <!-- 1. Template, Source & Export Dimensions -->
-            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px;">
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px; overflow: hidden;">
               <div style="font-size: 0.78rem; font-weight: 900; color: #38bdf8; letter-spacing: 0.8px; margin-bottom: 10px;">1. GRAPHIC FORMAT, SOURCE &amp; DIMENSIONS</div>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+              <div style="display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px;">
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; min-width:0;">
                   Graphic Template (12 Formats)
-                  <select data-ms-field="template" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
+                  <select data-ms-field="template" style="width:100%; box-sizing:border-box; background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.78rem;">
                     ${MEDIA_STUDIO_TEMPLATES.map(t => `<option value="${t.id}" ${studioState.template === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
                   </select>
                 </label>
-                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; min-width:0;">
                   Selection Provenance Source
-                  <select data-ms-field="source" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
-                    <option value="AUTO" ${studioState.source === 'AUTO' ? 'selected' : ''}>Auto Best (DP-v3.4 → AI Scout → Market Sync)</option>
+                  <select data-ms-field="source" style="width:100%; box-sizing:border-box; background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.78rem;">
+                    <option value="AUTO" ${studioState.source === 'AUTO' ? 'selected' : ''}>Auto Best (DP-v3.4 → AI Scout → Market)</option>
                     <option value="TOP_TIPS_DP_V34" ${studioState.source === 'TOP_TIPS_DP_V34' ? 'selected' : ''}>Top Tips Algorithmic Tracker (DP-v3.4)</option>
                     <option value="AI_SCOUT" ${studioState.source === 'AI_SCOUT' ? 'selected' : ''}>AI Scout Continuous Discovery</option>
                     <option value="BET_GENERATOR" ${studioState.source === 'BET_GENERATOR' ? 'selected' : ''}>Bet Generator Verified Markets</option>
                     <option value="MANUAL" ${studioState.source === 'MANUAL' ? 'selected' : ''}>Manual Builder (Labelled MANUAL)</option>
                   </select>
                 </label>
-                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; min-width:0;">
                   Export Dimensions
-                  <select data-ms-field="dimensions" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
+                  <select data-ms-field="dimensions" style="width:100%; box-sizing:border-box; background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.78rem;">
                     ${EXPORT_DIMENSIONS.map(d => `<option value="${d.id}" ${studioState.dimensions === d.id ? 'selected' : ''}>${escHtml(d.label)}</option>`).join('')}
                   </select>
                 </label>
-                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; min-width:0;">
                   Display Timezone
-                  <select data-ms-field="timezone" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
+                  <select data-ms-field="timezone" style="width:100%; box-sizing:border-box; background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.78rem;">
                     ${TIMEZONE_OPTIONS.map(tz => `<option value="${tz.code}" ${studioState.timezone === tz.code ? 'selected' : ''}>${escHtml(tz.label)}</option>`).join('')}
                   </select>
                 </label>
