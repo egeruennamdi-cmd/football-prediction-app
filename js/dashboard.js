@@ -3822,9 +3822,14 @@
               </div>
             </div>
           </div>
-          <button type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="btn btn-secondary" style="font-size: 0.75rem; padding: 7px 14px; font-weight: 700; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #cbd5e1; border-radius: 8px; cursor: pointer; transition: all 0.2s ease;">
-            ↑ Back to Founder Overview
-          </button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" onclick="const el=document.getElementById('selections-media-studio-section'); if(el) el.scrollIntoView({ behavior: 'smooth' });" class="btn btn-primary" style="font-size: 0.75rem; padding: 7px 14px; font-weight: 800; background: linear-gradient(135deg, #2563eb, #10b981); border: none; color: #ffffff; border-radius: 8px; cursor: pointer;">
+              🎬 Open Selections Media Studio
+            </button>
+            <button type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="btn btn-secondary" style="font-size: 0.75rem; padding: 7px 14px; font-weight: 700; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #cbd5e1; border-radius: 8px; cursor: pointer; transition: all 0.2s ease;">
+              ↑ Back to Founder Overview
+            </button>
+          </div>
         </div>
         <div id="founder-telegram-publisher-container"></div>
 
@@ -3855,6 +3860,30 @@
         </div>
         <div id="founder-results-graphics-studio-container"></div>
 
+        <!-- SECTION 16: 🎬 FOOTBALL SELECTIONS & FIXTURES MEDIA STUDIO -->
+        <div id="selections-media-studio-section" style="margin-top: 36px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: linear-gradient(135deg, rgba(15,23,42,0.96) 0%, rgba(37,99,235,0.24) 55%, rgba(16,185,129,0.22) 100%); border: 1.5px solid rgba(96,165,250,0.45); border-radius: 16px; padding: 18px 22px; box-shadow: 0 8px 32px rgba(0,0,0,0.5);">
+          <div>
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span style="font-size: 1.8rem; background: rgba(59,130,246,0.18); border: 1.5px solid rgba(96,165,250,0.48); border-radius: 12px; padding: 6px 12px;">🎬</span>
+              <div>
+                <h3 style="font-family: var(--font-display); font-size: 1.25rem; font-weight: 900; color: #ffffff; margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  FOOTBALL SELECTIONS &amp; FIXTURES MEDIA STUDIO
+                  <span style="background: rgba(59,130,246,0.22); color: #93c5fd; font-size: 0.68rem; font-weight: 800; padding: 3px 8px; border-radius: 20px; border: 1px solid rgba(96,165,250,0.45);">UNIVERSAL MARKET STUDIO</span>
+                </h3>
+                <div style="font-size: 0.78rem; color: #94a3b8; margin-top: 3px;">
+                  12 Branded Formats (Two-Day &amp; Timed Selections) &bull; Top Leagues Elite + Country Directory A-Z + Markets Directory &bull; PNG/SVG &amp; Omni-Channel Publishing
+                </div>
+              </div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })" class="btn btn-secondary" style="font-size: 0.75rem; padding: 7px 14px; font-weight: 700; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); color: #cbd5e1; border-radius: 8px; cursor: pointer;">
+              ↑ Back to Founder Overview
+            </button>
+          </div>
+        </div>
+        <div id="founder-selections-media-studio-container"></div>
+
       </div>
     `;
 
@@ -3871,6 +3900,11 @@
     // Immediately render Automated Results Graphics Generator Studio in Founder Console
     if (window.FootballResultsCentreEngine && typeof window.FootballResultsCentreEngine.renderAdminResultsGraphicsStudio === 'function') {
       window.FootballResultsCentreEngine.renderAdminResultsGraphicsStudio(document.getElementById('founder-results-graphics-studio-container'));
+    }
+
+    // Immediately render Football Selections & Fixtures Media Studio in Founder Console
+    if (window.SelectionsMediaStudioEngine && typeof window.SelectionsMediaStudioEngine.renderSelectionsMediaStudio === 'function') {
+      window.SelectionsMediaStudioEngine.renderSelectionsMediaStudio(document.getElementById('founder-selections-media-studio-container'));
     }
 
     if (window.location.hash && (window.location.hash.toLowerCase().includes('publisher') || window.location.hash.toLowerCase().includes('social'))) {

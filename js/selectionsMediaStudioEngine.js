@@ -1,0 +1,2117 @@
+/**
+ * DeepPredictBet — Football Selections & Fixtures Media Studio
+ * Universal Market-Synchronised Graphics Generator & Omni-Channel Social Publishing Studio
+ *
+ * Reuses existing DeepPredictBet infrastructure with ZERO duplication:
+ *  - window.UniversalCompetitionRegistry (🏆 Top Leagues — Elite + 🌐 Country Directory A-Z)
+ *  - window.CompetitionThemeEngine (Competition-specific visual themes by stable competition ID)
+ *  - window.TelegramPublisher.getAuthoritativeMarketRegistry() (Central Markets Directory)
+ *  - window.IntelligentMarketRotationEngine (Intelligent market compatibility)
+ *  - /api/admin/media-studio (Strictly admin-only backend, live feed, channel health, drafts, schedule, immutable history)
+ *
+ * Supports 12 Extensible Graphic Formats, 5 Export Dimensions (1080x1080, 1080x1350,
+ * 1080x1920, 1920x1080, 1080xAuto), Multi-Page Auto-Pagination, Pure Vector SVG + PNG Export,
+ * Strict Daily Combined Odds, Honest Provenance Badges (AI vs MANUAL), and Omni-Channel Publishing.
+ */
+
+(function (root) {
+  'use strict';
+
+  // ==========================================================================
+  // 1. TEMPLATE REGISTRY (12 EXTENSIBLE FORMATS — SECTION 5, 6, 7)
+  // ==========================================================================
+
+  const MEDIA_STUDIO_TEMPLATES = [
+    {
+      id: 'two_day_selections',
+      name: 'Two-Day Football Selections',
+      shortName: 'Two-Day Picks',
+      layout: 'two_day',
+      defaultHeadline: 'TWO-DAY FOOTBALL SELECTIONS',
+      defaultSubtitle: 'TODAY & TOMORROW VERIFIED MARKET SLATE',
+      defaultHorizon: 'two_day',
+      showDailyTotals: true,
+      description: 'Dedicated Today & Tomorrow match blocks with per-day combined decimal odds.'
+    },
+    {
+      id: 'timed_selections',
+      name: 'Timed Football Selections',
+      shortName: 'Timed Timetable',
+      layout: 'timed_table',
+      defaultHeadline: 'TIMED FOOTBALL SELECTIONS',
+      defaultSubtitle: 'KICKOFF TIMETABLE & RECOMMENDED MARKETS',
+      defaultHorizon: '7d',
+      showDailyTotals: false,
+      description: 'Broadcast timetable showing Kickoff Time, Competition, Teams, Tip & Odds with explicit Timezone.'
+    },
+    {
+      id: 'today_selections',
+      name: "Today's Football Selections",
+      shortName: "Today's Picks",
+      layout: 'single_day',
+      defaultHeadline: "TODAY'S FOOTBALL SELECTIONS",
+      defaultSubtitle: 'VERIFIED MATCHDAY INTELLIGENCE SLATE',
+      defaultHorizon: 'today',
+      showDailyTotals: true,
+      description: "Focused single-day selections graphic for today's scheduled fixtures."
+    },
+    {
+      id: 'tomorrow_selections',
+      name: "Tomorrow's Football Selections",
+      shortName: "Tomorrow's Picks",
+      layout: 'single_day',
+      defaultHeadline: "TOMORROW'S FOOTBALL SELECTIONS",
+      defaultSubtitle: 'EARLY VALUE & MARKET INTELLIGENCE SLATE',
+      defaultHorizon: 'tomorrow',
+      showDailyTotals: true,
+      description: "Focused single-day selections graphic for tomorrow's scheduled fixtures."
+    },
+    {
+      id: 'league_selections',
+      name: 'Individual League Selections',
+      shortName: 'League Specific',
+      layout: 'timed_table',
+      defaultHeadline: 'LEAGUE MATCHDAY SELECTIONS',
+      defaultSubtitle: 'COMPETITION-THEMED MARKET INTELLIGENCE',
+      defaultHorizon: '14d',
+      showDailyTotals: true,
+      description: 'Auto-styled to the selected league using its official competition ID theme.'
+    },
+    {
+      id: 'country_selections',
+      name: 'Individual Country Selections',
+      shortName: 'Country Slate',
+      layout: 'timed_table',
+      defaultHeadline: 'DOMESTIC FOOTBALL SELECTIONS',
+      defaultSubtitle: 'MULTI-DIVISION COUNTRY DIRECTORY SLATE',
+      defaultHorizon: '14d',
+      showDailyTotals: false,
+      description: 'Combines verified divisions across any selected country from Country Directory A-Z.'
+    },
+    {
+      id: 'market_selections',
+      name: 'Market-Specific Selections',
+      shortName: 'Market Focus',
+      layout: 'timed_table',
+      defaultHeadline: 'MARKET SPECIALIST SELECTIONS',
+      defaultSubtitle: 'TARGETED BETTING MARKET INTELLIGENCE',
+      defaultHorizon: '14d',
+      showDailyTotals: true,
+      description: 'Dedicated slate filtered to a single market category (1X2, Double Chance, Over/Under, etc.).'
+    },
+    {
+      id: 'multi_day_selections',
+      name: 'Multi-Day Football Selections',
+      shortName: 'Multi-Day Slate',
+      layout: 'multi_day',
+      defaultHeadline: 'MULTI-DAY FOOTBALL SELECTIONS',
+      defaultSubtitle: 'EXTENDED SCHEDULE MARKET INTELLIGENCE',
+      defaultHorizon: '7d',
+      showDailyTotals: true,
+      description: 'Grouped cleanly by calendar date with separate per-day combined decimal odds.'
+    },
+    {
+      id: 'weekend_selections',
+      name: 'Weekend Football Selections',
+      shortName: 'Weekend Slate',
+      layout: 'multi_day',
+      defaultHeadline: 'WEEKEND FOOTBALL SELECTIONS',
+      defaultSubtitle: 'FRIDAY • SATURDAY • SUNDAY MATCHDAY SLATE',
+      defaultHorizon: '7d',
+      showDailyTotals: true,
+      description: 'Curated weekend football slate across elite domestic and international competitions.'
+    },
+    {
+      id: 'competition_matchday',
+      name: 'Competition-Specific Matchday Selections',
+      shortName: 'Matchday Card',
+      layout: 'timed_table',
+      defaultHeadline: 'MATCHDAY SELECTIONS & FIXTURES',
+      defaultSubtitle: 'OFFICIAL ROUND & KICKOFF INTELLIGENCE',
+      defaultHorizon: '30d',
+      showDailyTotals: false,
+      description: 'Official matchday/round card with competition theme and kickoff grouping.'
+    },
+    {
+      id: 'upcoming_fixtures_only',
+      name: 'Upcoming Fixtures Without Predictions',
+      shortName: 'Fixtures Only',
+      layout: 'fixtures_only',
+      defaultHeadline: 'UPCOMING FOOTBALL FIXTURES',
+      defaultSubtitle: 'VERIFIED MATCH SCHEDULE & KICKOFF TIMES',
+      defaultHorizon: '7d',
+      showDailyTotals: false,
+      description: 'Pure broadcast fixture schedule with crests, competitions & kickoff times — zero betting picks.'
+    },
+    {
+      id: 'live_match_updates',
+      name: 'Live Match Updates',
+      shortName: 'Live Updates',
+      layout: 'live_updates',
+      defaultHeadline: 'LIVE FOOTBALL MATCH UPDATES',
+      defaultSubtitle: 'REAL-TIME IN-PLAY SCOREBOARD',
+      defaultHorizon: 'today',
+      showDailyTotals: false,
+      description: 'Live in-play scoreboard cards with verified current scores and match clocks.'
+    }
+  ];
+
+  const EXPORT_DIMENSIONS = [
+    { id: '1080x1350', label: 'Portrait 4:5 (1080 × 1350) — IG / FB / Telegram', width: 1080, height: 1350, maxRowsPerPage: 8, maxTwoDayPerSection: 4 },
+    { id: '1080x1080', label: 'Square 1:1 (1080 × 1080) — IG / X / FB', width: 1080, height: 1080, maxRowsPerPage: 6, maxTwoDayPerSection: 3 },
+    { id: '1080x1920', label: 'Vertical 9:16 (1080 × 1920) — Stories / Reels / Shorts', width: 1080, height: 1920, maxRowsPerPage: 13, maxTwoDayPerSection: 7 },
+    { id: '1920x1080', label: 'Landscape 16:9 (1920 × 1080) — X / YouTube / Web Banner', width: 1920, height: 1080, maxRowsPerPage: 7, maxTwoDayPerSection: 4 },
+    { id: '1080xAuto', label: 'Long-Format Auto Height (1080 × Auto) — Full Slate', width: 1080, height: null, maxRowsPerPage: 28, maxTwoDayPerSection: 14 }
+  ];
+
+  const TIMEZONE_OPTIONS = [
+    { code: 'WAT', iana: 'Africa/Lagos', label: 'WAT (West Africa, GMT+1)', shortLabel: 'WAT (GMT+1)' },
+    { code: 'GMT', iana: 'Etc/GMT', label: 'GMT (Greenwich Mean Time)', shortLabel: 'GMT' },
+    { code: 'UTC', iana: 'UTC', label: 'UTC (Universal Time)', shortLabel: 'UTC' },
+    { code: 'EAT', iana: 'Africa/Nairobi', label: 'EAT (East Africa, GMT+3)', shortLabel: 'EAT (GMT+3)' },
+    { code: 'BST', iana: 'Europe/London', label: 'UK (London Time)', shortLabel: 'UK Time' },
+    { code: 'CET', iana: 'Europe/Paris', label: 'CET/CEST (Central Europe)', shortLabel: 'CET' },
+    { code: 'AST', iana: 'Asia/Riyadh', label: 'AST (Arabia, GMT+3)', shortLabel: 'AST (GMT+3)' },
+    { code: 'EST', iana: 'America/New_York', label: 'ET (US Eastern)', shortLabel: 'ET' }
+  ];
+
+  const COUNTRY_FLAGS = {
+    England: 'ENG', Spain: 'ESP', Italy: 'ITA', Germany: 'GER', France: 'FRA',
+    Portugal: 'POR', Netherlands: 'NED', Turkey: 'TUR', Scotland: 'SCO', Belgium: 'BEL',
+    Brazil: 'BRA', Argentina: 'ARG', USA: 'USA', Mexico: 'MEX', 'Saudi Arabia': 'KSA',
+    Europe: 'UEFA', World: 'FIFA', Africa: 'CAF', 'South America': 'CONM',
+    Switzerland: 'SUI', Austria: 'AUT', Greece: 'GRE', Denmark: 'DEN', Norway: 'NOR',
+    Sweden: 'SWE', Poland: 'POL', Croatia: 'CRO', Japan: 'JPN', Australia: 'AUS',
+    Nigeria: 'NGA', Egypt: 'EGY', 'South Africa': 'RSA', Morocco: 'MAR', Ghana: 'GHA'
+  };
+
+  const COUNTRY_ACCENT_COLORS = {
+    ENG: '#7c3aed', ESP: '#dc2626', ITA: '#0284c7', GER: '#ef4444', FRA: '#2563eb',
+    POR: '#16a34a', NED: '#f97316', TUR: '#e11d48', BRA: '#eab308', ARG: '#38bdf8',
+    KSA: '#10b981', UEFA: '#3b82f6', FIFA: '#0ea5e9', CAF: '#f59e0b', USA: '#2563eb'
+  };
+
+  // ==========================================================================
+  // 2. UTILITIES: ESCAPING, TIMEZONE FORMATTING, COMBINED ODDS, THEME RESOLVER
+  // ==========================================================================
+
+  function escXml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function escHtml(str) {
+    return escXml(str);
+  }
+
+  function truncate(str, maxLen) {
+    const s = String(str || '').trim();
+    if (s.length <= maxLen) return s;
+    return s.slice(0, Math.max(1, maxLen - 1)).trim() + '…';
+  }
+
+  function validOdds(v) {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 1.0 && n <= 200 ? Number(n.toFixed(2)) : null;
+  }
+
+  function teamInitials(name) {
+    const clean = String(name || 'FC').replace(/[^A-Za-z0-9\s]/g, ' ').trim();
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 3).toUpperCase() || 'FC';
+  }
+
+  function teamAccentColor(name) {
+    const palette = ['#2563eb', '#10b981', '#8b5cf6', '#f59e0b', '#ef4444', '#06b6d4', '#ec4899', '#14b8a6', '#6366f1', '#f97316'];
+    let hash = 0;
+    const s = String(name || 'team');
+    for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash) + s.charCodeAt(i);
+    return palette[Math.abs(hash) % palette.length];
+  }
+
+  function compAbbrev(name) {
+    const map = {
+      'Premier League': 'EPL',
+      'Championship': 'CHA',
+      'LaLiga': 'LAL',
+      'LaLiga 2': 'LL2',
+      'Serie A': 'SER',
+      'Serie B': 'SRB',
+      'Bundesliga': 'BUN',
+      '2. Bundesliga': 'BL2',
+      'Ligue 1': 'LG1',
+      'Ligue 2': 'LG2',
+      'UEFA Champions League': 'UCL',
+      'UEFA Europa League': 'UEL',
+      'UEFA Conference League': 'UECL',
+      'Primeira Liga': 'POR',
+      'Eredivisie': 'ERE',
+      'Saudi Pro League': 'SPL',
+      'Turkish Süper Lig': 'TUR',
+      'Super Lig': 'TUR',
+      'MLS': 'MLS',
+      'FA Cup': 'FAC'
+    };
+    if (map[name]) return map[name];
+    const words = String(name || 'FB').replace(/[^A-Za-z0-9\s]/g, '').trim().split(/\s+/).filter(Boolean);
+    if (words.length === 1) return words[0].slice(0, 4).toUpperCase();
+    return words.map(w => w[0]).join('').slice(0, 4).toUpperCase();
+  }
+
+  function resolveTz(code) {
+    const u = String(code || 'WAT').toUpperCase();
+    return TIMEZONE_OPTIONS.find(t => t.code === u || t.iana.toUpperCase() === u) || TIMEZONE_OPTIONS[0];
+  }
+
+  function formatKoClient(isoString, tzCode) {
+    const tz = resolveTz(tzCode);
+    const ms = Date.parse(isoString || '');
+    if (!Number.isFinite(ms)) {
+      return { dateIso: '', dateLabel: 'TBD', timeLabel: 'TBD', timezoneCode: tz.code, timezoneShort: tz.shortLabel };
+    }
+    const d = new Date(ms);
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz.iana, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+      const y = parts.find(p => p.type === 'year')?.value || '2026';
+      const m = parts.find(p => p.type === 'month')?.value || '01';
+      const day = parts.find(p => p.type === 'day')?.value || '01';
+      const dateIso = `${y}-${m}-${day}`;
+      const timeLabel = new Intl.DateTimeFormat('en-GB', { timeZone: tz.iana, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+      const dateLabel = new Intl.DateTimeFormat('en-GB', { timeZone: tz.iana, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+      return { dateIso, dateLabel, timeLabel, timezoneCode: tz.code, timezoneShort: tz.shortLabel };
+    } catch (e) {
+      const dateIso = d.toISOString().slice(0, 10);
+      return { dateIso, dateLabel: dateIso, timeLabel: d.toISOString().slice(11, 16), timezoneCode: tz.code, timezoneShort: tz.shortLabel };
+    }
+  }
+
+  function formatPrettyDate(isoDate) {
+    const p = String(isoDate || '').split('-').map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return String(isoDate || '');
+    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2], 12, 0, 0));
+    try {
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'UTC',
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      }).format(d).toUpperCase();
+    } catch (e) {
+      return isoDate;
+    }
+  }
+
+  /**
+   * Mathematically exact per-day decimal odds multiplication (Section 5)
+   */
+  function computeDailyCombinedOddsClient(items = []) {
+    if (!Array.isArray(items) || items.length === 0) {
+      return { totalOdds: null, allHaveOdds: false, count: 0, formula: null };
+    }
+    let product = 1;
+    const parts = [];
+    for (const item of items) {
+      const o = validOdds(item.odds);
+      if (!o) return { totalOdds: null, allHaveOdds: false, count: items.length, formula: null };
+      product *= o;
+      parts.push(o.toFixed(2));
+    }
+    const totalOdds = Number(product.toFixed(2));
+    return {
+      totalOdds,
+      allHaveOdds: true,
+      count: items.length,
+      formula: `${parts.join(' × ')} = ${totalOdds.toFixed(2)}`
+    };
+  }
+
+  function resolveGraphicTheme(selections, themeOverride = 'auto') {
+    const fallback = {
+      id: 'deeppredictbet_signature',
+      label: 'DeepPredictBet Signature (Dark / Green / Royal Blue)',
+      bgStart: '#040914',
+      bgMid: '#0a162c',
+      bgEnd: '#040812',
+      primary: '#10b981',
+      primaryBright: '#34d399',
+      secondary: '#2563eb',
+      accentGold: '#f59e0b',
+      glowColor: '#10b981',
+      cardBg: '#0c162b',
+      cardBorder: 'rgba(56, 189, 248, 0.30)',
+      rowBg: '#101d37',
+      rowAltBg: '#0d172d'
+    };
+
+    const engine = root.CompetitionThemeEngine;
+    if (!engine) return fallback;
+
+    let resolved = null;
+    if (themeOverride && themeOverride !== 'auto') {
+      if (typeof engine.resolveThemeForCompetition === 'function') {
+        resolved = engine.resolveThemeForCompetition({ themeOverride });
+      } else if (engine.COMPETITION_VISUAL_THEMES && engine.COMPETITION_VISUAL_THEMES[themeOverride]) {
+        resolved = engine.COMPETITION_VISUAL_THEMES[themeOverride];
+      }
+    } else if (Array.isArray(selections) && selections.length > 0) {
+      // Auto-detect theme ONLY when all selections belong to a single competition
+      const uniqueSlugs = Array.from(new Set(selections.map(s => String(s.competitionSlug || s.competitionName || '').toLowerCase()).filter(Boolean)));
+      if (uniqueSlugs.length === 1 && typeof engine.resolveThemeForCompetition === 'function') {
+        const first = selections[0];
+        resolved = engine.resolveThemeForCompetition({
+          competitionId: first.competitionId,
+          slug: first.competitionSlug,
+          name: first.competitionName,
+          themeOverride: 'auto'
+        });
+      }
+    }
+
+    if (!resolved) return fallback;
+    return {
+      ...fallback,
+      ...resolved,
+      accentGold: '#fbbf24',
+      rowBg: 'rgba(15, 23, 42, 0.88)',
+      rowAltBg: 'rgba(10, 17, 34, 0.92)'
+    };
+  }
+
+  function getAvailableThemesList() {
+    const out = [{ id: 'auto', label: 'Auto (Competition ID Theme / DeepPredictBet Signature)' }];
+    const engine = root.CompetitionThemeEngine;
+    if (engine && engine.COMPETITION_VISUAL_THEMES) {
+      for (const t of Object.values(engine.COMPETITION_VISUAL_THEMES)) {
+        out.push({ id: t.id, label: t.label || t.id });
+      }
+    } else {
+      out.push({ id: 'deeppredictbet_signature', label: 'DeepPredictBet Signature (Dark / Green / Royal Blue)' });
+    }
+    return out;
+  }
+
+  // ==========================================================================
+  // 3. PURE VECTOR SVG BROADCAST GRAPHIC RENDERER (TEMPLATES A, B & C-L)
+  // ==========================================================================
+
+  function renderClubBadgeSvg(cx, cy, radius, teamName) {
+    const color = teamAccentColor(teamName);
+    const abbr = escXml(teamInitials(teamName));
+    const fontSize = Math.round(radius * 0.72);
+    return `
+      <g>
+        <circle cx="${cx}" cy="${cy}" r="${radius}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2" />
+        <circle cx="${cx}" cy="${cy}" r="${Math.max(4, radius - 3)}" fill="${color}" fill-opacity="0.16" />
+        <text x="${cx}" y="${cy + Math.round(fontSize * 0.35)}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${fontSize}">${abbr}</text>
+      </g>
+    `;
+  }
+
+  function renderBrandHeaderSvg(W, theme, { headline, subtitle, timezoneShort, provenanceBadge, pageIndex, totalPages, showCompetitionBranding, competitionHeadline }) {
+    const isWide = W >= 1600;
+    const padX = isWide ? 64 : 44;
+    const badgeY = 38;
+    const pageTag = totalPages > 1 ? `PAGE ${pageIndex + 1} / ${totalPages}` : 'VERIFIED DATA';
+
+    return `
+      <!-- Top Brand Header Strip -->
+      <rect x="0" y="0" width="${W}" height="6" fill="url(#dpAccentBar)" />
+
+      <!-- Brand Crest + Wordmark -->
+      <g transform="translate(${padX}, ${badgeY})">
+        <rect x="0" y="0" width="44" height="44" rx="11" fill="url(#dpBrandShield)" stroke="${theme.primaryBright}" stroke-width="1.5" />
+        <text x="22" y="29" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18">DP</text>
+        <text x="58" y="21" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="22" letter-spacing="1.2">DEEPPREDICTBET</text>
+        <text x="58" y="39" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12" letter-spacing="2">MATCH &amp; MARKET INTELLIGENCE STUDIO</text>
+      </g>
+
+      <!-- Right Status Pills (Timezone + Provenance + Page) -->
+      <g>
+        <rect x="${W - padX - 180}" y="${badgeY + 4}" width="180" height="34" rx="17" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-width="1.2" />
+        <text x="${W - padX - 90}" y="${badgeY + 26}" text-anchor="middle" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13" letter-spacing="0.8">${escXml(timezoneShort)}</text>
+
+        <rect x="${W - padX - 380}" y="${badgeY + 4}" width="188" height="34" rx="17" fill="rgba(59,130,246,0.16)" stroke="#60a5fa" stroke-width="1.2" />
+        <text x="${W - padX - 286}" y="${badgeY + 26}" text-anchor="middle" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12" letter-spacing="0.6">${escXml(provenanceBadge)}</text>
+      </g>
+
+      <!-- Headline Banner -->
+      <rect x="${padX}" y="102" width="${W - padX * 2}" height="106" rx="18" fill="url(#dpHeaderBox)" stroke="${theme.primary}" stroke-opacity="0.45" stroke-width="1.6" />
+      <rect x="${padX}" y="102" width="8" height="106" rx="4" fill="${theme.primary}" />
+
+      <text x="${padX + 28}" y="148" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${isWide ? 38 : 34}" letter-spacing="0.8">${escXml(truncate(headline || 'FOOTBALL SELECTIONS', isWide ? 48 : 36))}</text>
+      <text x="${padX + 28}" y="182" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="16" letter-spacing="1.4">${escXml(truncate(subtitle || 'VERIFIED FOOTBALL DATA & MARKET INTELLIGENCE', isWide ? 74 : 56))}</text>
+
+      <!-- Right Competition / Page Pill inside Banner -->
+      <rect x="${W - padX - 210}" y="135" width="186" height="40" rx="10" fill="rgba(2,6,23,0.72)" stroke="${theme.primaryBright}" stroke-opacity="0.5" stroke-width="1.2" />
+      <text x="${W - padX - 117}" y="160" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13" letter-spacing="1">${escXml(showCompetitionBranding && competitionHeadline ? truncate(competitionHeadline, 18) : pageTag)}</text>
+    `;
+  }
+
+  function renderBrandFooterSvg(W, H, theme, { pageIndex, totalPages }) {
+    const isWide = W >= 1600;
+    const padX = isWide ? 64 : 44;
+    const footerY = H - 92;
+
+    return `
+      <g>
+        <line x1="${padX}" y1="${footerY}" x2="${W - padX}" y2="${footerY}" stroke="rgba(148,163,184,0.22)" stroke-width="1.5" />
+        <rect x="${padX}" y="${footerY + 14}" width="${W - padX * 2}" height="58" rx="14" fill="rgba(6,13,28,0.90)" stroke="rgba(56,189,248,0.24)" stroke-width="1.2" />
+
+        <text x="${padX + 22}" y="${footerY + 41}" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18" letter-spacing="0.8">DEEPPREDICTBET.COM</text>
+        <text x="${padX + 22}" y="${footerY + 61}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="600" font-size="12">18+ | Gamble Responsibly • Statistical analysis &amp; verified schedules only — no outcomes guaranteed.</text>
+
+        <text x="${W - padX - 22}" y="${footerY + 42}" text-anchor="end" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">TELEGRAM • X • IG • FB • @DEEPPREDICTBET</text>
+        <text x="${W - padX - 22}" y="${footerY + 60}" text-anchor="end" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${totalPages > 1 ? `SLIDE ${pageIndex + 1} OF ${totalPages} • ` : ''}VERIFIED PROVIDER DATA</text>
+      </g>
+    `;
+  }
+
+  /**
+   * Renders Graphic Template A — TWO-DAY FOOTBALL SELECTIONS (Today + Tomorrow + Daily Combined Odds)
+   */
+  function renderTwoDaySectionBlock(W, startY, theme, {
+    title,
+    dateIso,
+    accentHex,
+    items,
+    showOdds,
+    showProbability,
+    showTotalOdds,
+    emptyMessage
+  }) {
+    const isWide = W >= 1600;
+    const padX = isWide ? 64 : 44;
+    const boxW = W - padX * 2;
+    const headerH = 48;
+    const rowH = 66;
+    const footerH = (showOdds && showTotalOdds) ? 50 : 12;
+    const bodyRowsH = items.length > 0 ? items.length * rowH : 74;
+    const blockH = headerH + bodyRowsH + footerH + 10;
+
+    let svg = `
+      <!-- Day Block Container -->
+      <rect x="${padX}" y="${startY}" width="${boxW}" height="${blockH}" rx="18" fill="rgba(10,18,36,0.92)" stroke="${accentHex}" stroke-opacity="0.48" stroke-width="1.6" />
+      <!-- Day Header Strip -->
+      <path d="M ${padX + 18} ${startY} L ${padX + boxW - 18} ${startY} Q ${padX + boxW} ${startY} ${padX + boxW} ${startY + 18} L ${padX + boxW} ${startY + headerH} L ${padX} ${startY + headerH} L ${padX} ${startY + 18} Q ${padX} ${startY} ${padX + 18} ${startY} Z" fill="${accentHex}" fill-opacity="0.22" />
+      <rect x="${padX}" y="${startY + headerH - 2}" width="${boxW}" height="2" fill="${accentHex}" fill-opacity="0.55" />
+
+      <text x="${padX + 24}" y="${startY + 32}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="20" letter-spacing="1.2">${escXml(title)}</text>
+      <rect x="${padX + boxW - 245}" y="${startY + 10}" width="225" height="28" rx="14" fill="rgba(2,6,23,0.75)" stroke="${accentHex}" stroke-width="1" />
+      <text x="${padX + boxW - 132}" y="${startY + 29}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${escXml(formatPrettyDate(dateIso))}</text>
+    `;
+
+    let curY = startY + headerH + 6;
+    if (items.length === 0) {
+      svg += `
+        <rect x="${padX + 16}" y="${curY + 8}" width="${boxW - 32}" height="52" rx="12" fill="rgba(15,23,42,0.72)" stroke="rgba(148,163,184,0.22)" stroke-dasharray="6,4" />
+        <text x="${W / 2}" y="${curY + 39}" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="15">${escXml(emptyMessage || 'No verified qualifying selections scheduled for this day.')}</text>
+      `;
+      curY += 74;
+    } else {
+      items.forEach((item, idx) => {
+        const bg = idx % 2 === 0 ? 'rgba(17,29,56,0.88)' : 'rgba(13,23,45,0.88)';
+        const cCode = COUNTRY_FLAGS[item.country] || (String(item.country || 'INT').slice(0, 3).toUpperCase());
+        const cCol = COUNTRY_ACCENT_COLORS[cCode] || '#3b82f6';
+        const leagueCode = compAbbrev(item.competitionName);
+
+        const rightEdge = padX + boxW - 16;
+        const oddsBoxW = showOdds ? 104 : 0;
+        const tipBoxW = isWide ? 290 : 210;
+        const oddsX = rightEdge - oddsBoxW;
+        const tipX = oddsX - (showOdds ? 10 : 0) - tipBoxW;
+
+        const koTime = item.timeLabel || '';
+        const teamCenterX = padX + 148 + ((tipX - (padX + 148)) / 2);
+        const maxTeamChars = isWide ? 24 : 15;
+
+        svg += `
+          <g>
+            <rect x="${padX + 14}" y="${curY + 3}" width="${boxW - 28}" height="${rowH - 6}" rx="12" fill="${bg}" stroke="rgba(148,163,184,0.16)" stroke-width="1" />
+
+            <!-- Country & League Tag -->
+            <rect x="${padX + 24}" y="${curY + 13}" width="44" height="22" rx="6" fill="${cCol}" fill-opacity="0.24" stroke="${cCol}" stroke-width="1" />
+            <text x="${padX + 46}" y="${curY + 28}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">${escXml(cCode)}</text>
+            <text x="${padX + 76}" y="${curY + 28}" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12">${escXml(leagueCode)}</text>
+            <text x="${padX + 24}" y="${curY + 50}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12">${escXml(koTime || truncate(item.competitionName, 14))}</text>
+
+            <!-- Home Team + Crest vs Away Team + Crest -->
+            ${renderClubBadgeSvg(teamCenterX - (isWide ? 195 : 138), curY + 33, 15, item.homeTeam)}
+            <text x="${teamCenterX - 24}" y="${curY + 38}" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 16}">${escXml(truncate(item.homeTeam, maxTeamChars))}</text>
+            <rect x="${teamCenterX - 16}" y="${curY + 21}" width="32" height="24" rx="7" fill="rgba(59,130,246,0.18)" />
+            <text x="${teamCenterX}" y="${curY + 37}" text-anchor="middle" fill="#60a5fa" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="12">VS</text>
+            <text x="${teamCenterX + 24}" y="${curY + 38}" text-anchor="start" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 16}">${escXml(truncate(item.awayTeam, maxTeamChars))}</text>
+            ${renderClubBadgeSvg(teamCenterX + (isWide ? 195 : 138), curY + 33, 15, item.awayTeam)}
+
+            <!-- Selected Market Pill -->
+            <rect x="${tipX}" y="${curY + 13}" width="${tipBoxW}" height="40" rx="10" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-opacity="0.7" stroke-width="1.2" />
+            <text x="${tipX + tipBoxW / 2}" y="${curY + (showProbability && item.probability ? 31 : 38)}" text-anchor="middle" fill="#ecfdf5" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="14">${escXml(truncate(item.marketShortLabel || item.marketLabel || 'Scheduled', isWide ? 24 : 18))}</text>
+            ${showProbability && item.probability ? `<text x="${tipX + tipBoxW / 2}" y="${curY + 47}" text-anchor="middle" fill="#6ee7b7" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${Number(item.probability).toFixed(0)}% Model Prob</text>` : ''}
+
+            ${showOdds ? `
+              <!-- Verified Odds Pill -->
+              <rect x="${oddsX}" y="${curY + 13}" width="${oddsBoxW}" height="40" rx="10" fill="${validOdds(item.odds) ? 'rgba(245,158,11,0.18)' : 'rgba(100,116,139,0.18)'}" stroke="${validOdds(item.odds) ? '#fbbf24' : '#64748b'}" stroke-width="1.2" />
+              <text x="${oddsX + oddsBoxW / 2}" y="${curY + 39}" text-anchor="middle" fill="${validOdds(item.odds) ? '#fde68a' : '#94a3b8'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="17">${validOdds(item.odds) ? `@ ${Number(item.odds).toFixed(2)}` : 'N/A'}</text>
+            ` : ''}
+          </g>
+        `;
+        curY += rowH;
+      });
+    }
+
+    // Per-Day Combined Odds Strip (STRICTLY per day!)
+    if (showOdds && showTotalOdds) {
+      const calc = computeDailyCombinedOddsClient(items);
+      const totalLabel = calc.allHaveOdds && calc.totalOdds
+        ? `COMBINED DAILY ODDS (${calc.count} PICKS):  @ ${calc.totalOdds.toFixed(2)}`
+        : (items.length === 0 ? 'COMBINED DAILY ODDS: —' : 'COMBINED DAILY ODDS: OMITTED (UNAVAILABLE ODDS ON 1+ SELECTION)');
+
+      svg += `
+        <rect x="${padX + 14}" y="${curY + 6}" width="${boxW - 28}" height="38" rx="10" fill="${calc.allHaveOdds ? 'rgba(245,158,11,0.16)' : 'rgba(30,41,59,0.75)'}" stroke="${calc.allHaveOdds ? '#f59e0b' : 'rgba(148,163,184,0.25)'}" stroke-width="1.2" />
+        <text x="${padX + 30}" y="${curY + 30}" fill="${calc.allHaveOdds ? '#fde68a' : '#94a3b8'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="14" letter-spacing="0.8">${escXml(totalLabel)}</text>
+        ${calc.allHaveOdds && calc.formula ? `<text x="${padX + boxW - 30}" y="${curY + 30}" text-anchor="end" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12">${escXml(truncate(calc.formula, 44))}</text>` : ''}
+      `;
+    }
+
+    return { svg, height: blockH };
+  }
+
+  /**
+   * Renders Graphic Template B — TIMED FOOTBALL SELECTIONS (and League / Country / Market / Fixtures-Only / Live)
+   */
+  function renderTimedTableSvg(W, startY, theme, {
+    items,
+    templateId,
+    timezoneShort,
+    showOdds,
+    showProbability,
+    showTotalOdds
+  }) {
+    const isWide = W >= 1600;
+    const padX = isWide ? 64 : 44;
+    const boxW = W - padX * 2;
+    const isFixturesOnly = templateId === 'upcoming_fixtures_only';
+    const isLive = templateId === 'live_match_updates';
+
+    // Column layout
+    const colTimeW = isWide ? 148 : 112;
+    const colCompW = isWide ? 245 : 172;
+    const colOddsW = (!isFixturesOnly && !isLive && showOdds) ? (isWide ? 132 : 104) : 0;
+    const colTipW = isFixturesOnly ? 0 : (isLive ? (isWide ? 210 : 165) : (isWide ? 310 : 215));
+    const colFixW = boxW - colTimeW - colCompW - colTipW - colOddsW;
+
+    const xTime = padX;
+    const xComp = xTime + colTimeW;
+    const xFix = xComp + colCompW;
+    const xTip = xFix + colFixW;
+    const xOdds = xTip + colTipW;
+
+    const headerH = 44;
+    const rowH = 72;
+
+    let svg = `
+      <!-- Table Column Header Bar -->
+      <rect x="${padX}" y="${startY}" width="${boxW}" height="${headerH}" rx="12" fill="${theme.primary}" fill-opacity="0.22" stroke="${theme.primary}" stroke-opacity="0.55" stroke-width="1.4" />
+      <text x="${xTime + 18}" y="${startY + 28}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">${isLive ? 'STATUS' : 'KICKOFF'}</text>
+      <text x="${xComp + 14}" y="${startY + 28}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">COMPETITION</text>
+      <text x="${xFix + colFixW / 2}" y="${startY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">MATCH FIXTURE (HOME vs AWAY)</text>
+      ${!isFixturesOnly ? `<text x="${xTip + colTipW / 2}" y="${startY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">${isLive ? 'LIVE SCORE' : 'RECOMMENDED TIP'}</text>` : ''}
+      ${colOddsW > 0 ? `<text x="${xOdds + colOddsW / 2}" y="${startY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">ODDS</text>` : ''}
+    `;
+
+    let curY = startY + headerH + 10;
+
+    if (items.length === 0) {
+      svg += `
+        <rect x="${padX}" y="${curY + 12}" width="${boxW}" height="120" rx="16" fill="rgba(15,23,42,0.85)" stroke="rgba(148,163,184,0.28)" stroke-dasharray="8,5" />
+        <text x="${W / 2}" y="${curY + 64}" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="20">No Verified Football Fixtures Selected</text>
+        <text x="${W / 2}" y="${curY + 94}" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="600" font-size="14">Choose verified upcoming matches from the Media Studio builder to generate this broadcast graphic.</text>
+      `;
+      return { svg, endY: curY + 145 };
+    }
+
+    items.forEach((item, idx) => {
+      const bg = idx % 2 === 0 ? 'rgba(14,24,48,0.92)' : 'rgba(10,18,36,0.92)';
+      const cCode = COUNTRY_FLAGS[item.country] || (String(item.country || 'INT').slice(0, 3).toUpperCase());
+      const cCol = COUNTRY_ACCENT_COLORS[cCode] || theme.primary;
+      const fixCenterX = xFix + colFixW / 2;
+      const maxChars = isWide ? 22 : (isFixturesOnly ? 19 : 13);
+
+      svg += `
+        <g>
+          <rect x="${padX}" y="${curY}" width="${boxW}" height="${rowH - 6}" rx="12" fill="${bg}" stroke="rgba(148,163,184,0.18)" stroke-width="1" />
+          <rect x="${padX}" y="${curY}" width="5" height="${rowH - 6}" rx="3" fill="${isLive ? '#ef4444' : theme.primary}" />
+
+          <!-- Kickoff Time / Live Clock -->
+          <rect x="${xTime + 14}" y="${curY + 12}" width="${colTimeW - 24}" height="42" rx="9" fill="${isLive ? 'rgba(239,68,68,0.20)' : 'rgba(59,130,246,0.16)'}" stroke="${isLive ? '#ef4444' : '#3b82f6'}" stroke-opacity="0.55" stroke-width="1" />
+          <text x="${xTime + colTimeW / 2 + 2}" y="${curY + 32}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="16">${escXml(isLive ? (item.clock || item.statusShort || 'LIVE') : (item.timeLabel || 'TBD'))}</text>
+          <text x="${xTime + colTimeW / 2 + 2}" y="${curY + 48}" text-anchor="middle" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="10">${escXml(isLive ? 'IN-PLAY' : (item.dateIso ? item.dateIso.slice(5) : timezoneShort))}</text>
+
+          <!-- Competition -->
+          <rect x="${xComp + 10}" y="${curY + 12}" width="38" height="20" rx="5" fill="${cCol}" fill-opacity="0.25" stroke="${cCol}" stroke-width="1" />
+          <text x="${xComp + 29}" y="${curY + 26}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="10">${escXml(cCode)}</text>
+          <text x="${xComp + 54}" y="${curY + 26}" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${escXml(truncate(item.competitionName, isWide ? 20 : 12))}</text>
+          <text x="${xComp + 10}" y="${curY + 50}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${escXml(truncate(item.country || 'International', 18))}</text>
+
+          <!-- Home vs Away Teams + Crests -->
+          ${renderClubBadgeSvg(xFix + 22, curY + 33, 15, item.homeTeam)}
+          <text x="${fixCenterX - 20}" y="${curY + 38}" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 15}">${escXml(truncate(item.homeTeam, maxChars))}</text>
+          <rect x="${fixCenterX - 15}" y="${curY + 21}" width="30" height="24" rx="7" fill="rgba(255,255,255,0.08)" />
+          <text x="${fixCenterX}" y="${curY + 37}" text-anchor="middle" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">VS</text>
+          <text x="${fixCenterX + 20}" y="${curY + 38}" text-anchor="start" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 15}">${escXml(truncate(item.awayTeam, maxChars))}</text>
+          ${renderClubBadgeSvg(xFix + colFixW - 22, curY + 33, 15, item.awayTeam)}
+
+          ${!isFixturesOnly ? (isLive ? `
+            <!-- Live Score Pill -->
+            <rect x="${xTip + 12}" y="${curY + 12}" width="${colTipW - 24}" height="42" rx="10" fill="rgba(239,68,68,0.22)" stroke="#ef4444" stroke-width="1.4" />
+            <text x="${xTip + colTipW / 2}" y="${curY + 40}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="22">${escXml(`${item.homeScore ?? 0}  -  ${item.awayScore ?? 0}`)}</text>
+          ` : `
+            <!-- Recommended Tip Pill -->
+            <rect x="${xTip + 8}" y="${curY + 12}" width="${colTipW - 16}" height="42" rx="10" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-opacity="0.72" stroke-width="1.2" />
+            <text x="${xTip + colTipW / 2}" y="${curY + (showProbability && item.probability ? 31 : 38)}" text-anchor="middle" fill="#ecfdf5" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="14">${escXml(truncate(item.marketShortLabel || item.marketLabel || 'TBD', isWide ? 24 : 18))}</text>
+            ${showProbability && item.probability ? `<text x="${xTip + colTipW / 2}" y="${curY + 47}" text-anchor="middle" fill="#6ee7b7" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${Number(item.probability).toFixed(0)}% Model Prob</text>` : ''}
+          `) : ''}
+
+          ${colOddsW > 0 ? `
+            <!-- Verified Odds -->
+            <rect x="${xOdds + 6}" y="${curY + 12}" width="${colOddsW - 16}" height="42" rx="10" fill="${validOdds(item.odds) ? 'rgba(245,158,11,0.18)' : 'rgba(100,116,139,0.16)'}" stroke="${validOdds(item.odds) ? '#fbbf24' : '#64748b'}" stroke-width="1.2" />
+            <text x="${xOdds + colOddsW / 2 - 2}" y="${curY + 39}" text-anchor="middle" fill="${validOdds(item.odds) ? '#fde68a' : '#94a3b8'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="16">${validOdds(item.odds) ? `@ ${Number(item.odds).toFixed(2)}` : 'N/A'}</text>
+          ` : ''}
+        </g>
+      `;
+      curY += rowH;
+    });
+
+    // Optional Single-Day Combined Odds bar ONLY if all displayed items are on the SAME date!
+    if (!isFixturesOnly && !isLive && showOdds && showTotalOdds && items.length > 1) {
+      const distinctDates = Array.from(new Set(items.map(i => i.dateIso).filter(Boolean)));
+      if (distinctDates.length === 1) {
+        const calc = computeDailyCombinedOddsClient(items);
+        if (calc.allHaveOdds && calc.totalOdds) {
+          svg += `
+            <rect x="${padX}" y="${curY + 8}" width="${boxW}" height="44" rx="12" fill="rgba(245,158,11,0.16)" stroke="#f59e0b" stroke-width="1.4" />
+            <text x="${padX + 24}" y="${curY + 36}" fill="#fde68a" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="16" letter-spacing="0.8">COMBINED DAILY ODDS (${calc.count} PICKS):  @ ${calc.totalOdds.toFixed(2)}</text>
+            <text x="${padX + boxW - 24}" y="${curY + 36}" text-anchor="end" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="13">${escXml(truncate(calc.formula, 48))}</text>
+          `;
+          curY += 60;
+        }
+      }
+    }
+
+    return { svg, endY: curY };
+  }
+
+  /**
+   * Master Multi-Page Graphic Generator
+   * Automatically splits large selection slates into numbered readable pages so text is NEVER crushed!
+   */
+  function renderStudioGraphicPages(config = {}) {
+    const templateDef = MEDIA_STUDIO_TEMPLATES.find(t => t.id === config.template) || MEDIA_STUDIO_TEMPLATES[0];
+    const dimDef = EXPORT_DIMENSIONS.find(d => d.id === config.dimensions) || EXPORT_DIMENSIONS[0];
+    const tz = resolveTz(config.timezone || 'WAT');
+    const showOdds = config.showOdds !== false;
+    const showProbability = Boolean(config.showProbability);
+    const showTotalOdds = config.showTotalOdds !== false;
+    const showCompetitionBranding = config.showCompetitionBranding !== false;
+
+    const rawSelections = Array.isArray(config.selections) ? config.selections : [];
+    // Normalize kickoff times into chosen timezone consistently
+    const selections = rawSelections.map(s => {
+      const ko = formatKoClient(s.kickoffAt, tz.code);
+      return {
+        ...s,
+        dateIso: s.dateIso || ko.dateIso,
+        dateLabel: ko.dateLabel,
+        timeLabel: ko.timeLabel,
+        timezoneCode: tz.code
+      };
+    });
+
+    const theme = resolveGraphicTheme(selections, config.themeId || 'auto');
+
+    // Explicit provenance badge — NEVER disguise manual picks as AI!
+    const hasManual = selections.some(s => s.isManual || String(s.source || '').toUpperCase() === 'MANUAL');
+    const hasTopTips = selections.some(s => String(s.source || '').toUpperCase() === 'TOP_TIPS_DP_V34');
+    const hasAiScout = selections.some(s => String(s.source || '').toUpperCase() === 'AI_SCOUT');
+    let provenanceBadge = 'VERIFIED FIXTURES';
+    if (templateDef.id === 'upcoming_fixtures_only') provenanceBadge = 'OFFICIAL SCHEDULE';
+    else if (templateDef.id === 'live_match_updates') provenanceBadge = 'LIVE SCOREBOARD';
+    else if (hasManual && (hasTopTips || hasAiScout)) provenanceBadge = 'AI + MANUAL MIX';
+    else if (hasManual) provenanceBadge = 'MANUAL SELECTION';
+    else if (hasTopTips) provenanceBadge = 'TOP TIPS DP-v3.4';
+    else if (hasAiScout) provenanceBadge = 'AI SCOUT MODEL';
+    else if (selections.length > 0) provenanceBadge = 'BET GENERATOR';
+
+    const uniqueComps = Array.from(new Set(selections.map(s => s.competitionName).filter(Boolean)));
+    const competitionHeadline = uniqueComps.length === 1 ? uniqueComps[0].toUpperCase() : null;
+
+    const W = dimDef.width;
+    const pages = [];
+
+    // ------------------------------------------------------------------------
+    // LAYOUT A: TWO-DAY FOOTBALL SELECTIONS (Today + Tomorrow separated)
+    // ------------------------------------------------------------------------
+    if (templateDef.layout === 'two_day') {
+      const todayIso = config.todayIso || formatKoClient(new Date().toISOString(), tz.code).dateIso;
+      const tParts = todayIso.split('-').map(Number);
+      const tomorrowIso = config.tomorrowIso || new Date(Date.UTC(tParts[0], tParts[1] - 1, tParts[2] + 1)).toISOString().slice(0, 10);
+
+      const todayAll = selections.filter(s => s.dateIso === todayIso);
+      const tomorrowAll = selections.filter(s => s.dateIso === tomorrowIso);
+      // If user picked future fixtures outside exact today/tomorrow, group first 2 distinct dates transparently
+      let day1Iso = todayIso;
+      let day2Iso = tomorrowIso;
+      let day1Items = todayAll;
+      let day2Items = tomorrowAll;
+
+      if (todayAll.length === 0 && tomorrowAll.length === 0 && selections.length > 0) {
+        const sortedDates = Array.from(new Set(selections.map(s => s.dateIso).filter(Boolean))).sort();
+        if (sortedDates[0]) {
+          day1Iso = sortedDates[0];
+          day1Items = selections.filter(s => s.dateIso === day1Iso);
+        }
+        if (sortedDates[1]) {
+          day2Iso = sortedDates[1];
+          day2Items = selections.filter(s => s.dateIso === day2Iso);
+        }
+      }
+
+      const maxPerSec = dimDef.maxTwoDayPerSection;
+      const totalPages = Math.max(
+        1,
+        Math.ceil(Math.max(1, day1Items.length) / maxPerSec),
+        Math.ceil(Math.max(1, day2Items.length) / maxPerSec)
+      );
+
+      for (let p = 0; p < totalPages; p++) {
+        const d1Slice = day1Items.slice(p * maxPerSec, (p + 1) * maxPerSec);
+        const d2Slice = day2Items.slice(p * maxPerSec, (p + 1) * maxPerSec);
+
+        const block1 = renderTwoDaySectionBlock(W, 232, theme, {
+          title: day1Iso === todayIso ? "TODAY'S MATCHES" : `DAY 1 MATCHES (${day1Iso})`,
+          dateIso: day1Iso,
+          accentHex: '#10b981',
+          items: d1Slice,
+          showOdds,
+          showProbability,
+          showTotalOdds,
+          emptyMessage: `No qualifying selections for today (${formatPrettyDate(day1Iso)}).`
+        });
+
+        const block2Start = 232 + block1.height + 24;
+        const block2 = renderTwoDaySectionBlock(W, block2Start, theme, {
+          title: day2Iso === tomorrowIso ? "TOMORROW'S MATCHES" : `DAY 2 MATCHES (${day2Iso})`,
+          dateIso: day2Iso,
+          accentHex: '#3b82f6',
+          items: d2Slice,
+          showOdds,
+          showProbability,
+          showTotalOdds,
+          emptyMessage: `No qualifying selections for tomorrow (${formatPrettyDate(day2Iso)}).`
+        });
+
+        const requiredH = block2Start + block2.height + 114;
+        const H = dimDef.height ? Math.max(dimDef.height, requiredH) : requiredH;
+        const svg = wrapSvgDocument(W, H, theme,
+          renderBrandHeaderSvg(W, theme, {
+            headline: config.headline || templateDef.defaultHeadline,
+            subtitle: config.subtitle || templateDef.defaultSubtitle,
+            timezoneShort: tz.shortLabel,
+            provenanceBadge,
+            pageIndex: p,
+            totalPages,
+            showCompetitionBranding,
+            competitionHeadline
+          })
+          + block1.svg
+          + block2.svg
+          + renderBrandFooterSvg(W, H, theme, { pageIndex: p, totalPages })
+        );
+
+        pages.push({ pageNumber: p + 1, totalPages, width: W, height: H, svg });
+      }
+      return { pages, theme, provenanceBadge, totalPages };
+    }
+
+    // ------------------------------------------------------------------------
+    // LAYOUT C: MULTI-DAY GROUPED (Separate day blocks + per-day combined odds)
+    // ------------------------------------------------------------------------
+    if (templateDef.layout === 'multi_day') {
+      const byDate = new Map();
+      for (const s of selections) {
+        const k = s.dateIso || 'Upcoming';
+        if (!byDate.has(k)) byDate.set(k, []);
+        byDate.get(k).push(s);
+      }
+      const dateGroups = Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+      const maxPerPage = dimDef.maxRowsPerPage;
+
+      // Chunk date groups cleanly across pages
+      const pageBuckets = [];
+      let curBucket = [];
+      let curCount = 0;
+      for (const [dIso, grp] of dateGroups) {
+        if (curCount + grp.length > maxPerPage && curBucket.length > 0) {
+          pageBuckets.push(curBucket);
+          curBucket = [];
+          curCount = 0;
+        }
+        curBucket.push([dIso, grp.slice(0, maxPerPage)]);
+        curCount += Math.min(grp.length, maxPerPage);
+      }
+      if (curBucket.length > 0 || pageBuckets.length === 0) pageBuckets.push(curBucket);
+
+      const totalPages = pageBuckets.length;
+      pageBuckets.forEach((bucket, p) => {
+        let curY = 232;
+        let bodySvg = '';
+        if (bucket.length === 0) {
+          const empty = renderTimedTableSvg(W, curY, theme, { items: [], templateId: templateDef.id, timezoneShort: tz.shortLabel, showOdds, showProbability, showTotalOdds });
+          bodySvg = empty.svg;
+          curY = empty.endY;
+        } else {
+          bucket.forEach(([dIso, grp], idx) => {
+            const blk = renderTwoDaySectionBlock(W, curY, theme, {
+              title: `MATCHDAY — ${formatPrettyDate(dIso)}`,
+              dateIso: dIso,
+              accentHex: idx % 2 === 0 ? '#10b981' : '#3b82f6',
+              items: grp,
+              showOdds,
+              showProbability,
+              showTotalOdds
+            });
+            bodySvg += blk.svg;
+            curY += blk.height + 22;
+          });
+        }
+        const requiredH = curY + 114;
+        const H = dimDef.height ? Math.max(dimDef.height, requiredH) : requiredH;
+        const svg = wrapSvgDocument(W, H, theme,
+          renderBrandHeaderSvg(W, theme, {
+            headline: config.headline || templateDef.defaultHeadline,
+            subtitle: config.subtitle || templateDef.defaultSubtitle,
+            timezoneShort: tz.shortLabel,
+            provenanceBadge,
+            pageIndex: p,
+            totalPages,
+            showCompetitionBranding,
+            competitionHeadline
+          })
+          + bodySvg
+          + renderBrandFooterSvg(W, H, theme, { pageIndex: p, totalPages })
+        );
+        pages.push({ pageNumber: p + 1, totalPages, width: W, height: H, svg });
+      });
+      return { pages, theme, provenanceBadge, totalPages };
+    }
+
+    // ------------------------------------------------------------------------
+    // LAYOUT B: TIMED TABLE / SINGLE DAY / LEAGUE / COUNTRY / MARKET / FIXTURES / LIVE
+    // ------------------------------------------------------------------------
+    const perPage = dimDef.maxRowsPerPage;
+    const totalPages = Math.max(1, Math.ceil(Math.max(1, selections.length) / perPage));
+
+    for (let p = 0; p < totalPages; p++) {
+      const slice = selections.slice(p * perPage, (p + 1) * perPage);
+      const table = renderTimedTableSvg(W, 232, theme, {
+        items: slice,
+        templateId: templateDef.id,
+        timezoneShort: tz.shortLabel,
+        showOdds,
+        showProbability,
+        showTotalOdds
+      });
+      const requiredH = table.endY + 116;
+      const H = dimDef.height ? Math.max(dimDef.height, requiredH) : requiredH;
+      const svg = wrapSvgDocument(W, H, theme,
+        renderBrandHeaderSvg(W, theme, {
+          headline: config.headline || templateDef.defaultHeadline,
+          subtitle: config.subtitle || templateDef.defaultSubtitle,
+          timezoneShort: tz.shortLabel,
+          provenanceBadge,
+          pageIndex: p,
+          totalPages,
+          showCompetitionBranding,
+          competitionHeadline
+        })
+        + table.svg
+        + renderBrandFooterSvg(W, H, theme, { pageIndex: p, totalPages })
+      );
+      pages.push({ pageNumber: p + 1, totalPages, width: W, height: H, svg });
+    }
+
+    return { pages, theme, provenanceBadge, totalPages };
+  }
+
+  function wrapSvgDocument(W, H, theme, innerSvg) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <defs>
+    <linearGradient id="dpBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${theme.bgStart}" />
+      <stop offset="52%" stop-color="${theme.bgMid}" />
+      <stop offset="100%" stop-color="${theme.bgEnd}" />
+    </linearGradient>
+    <radialGradient id="dpTopGlow" cx="50%" cy="0%" r="70%">
+      <stop offset="0%" stop-color="${theme.glowColor || theme.primary}" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="${theme.bgStart}" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="dpAccentBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="${theme.primary}" />
+      <stop offset="50%" stop-color="${theme.secondary || '#3b82f6'}" />
+      <stop offset="100%" stop-color="${theme.primaryBright || '#34d399'}" />
+    </linearGradient>
+    <linearGradient id="dpBrandShield" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${theme.primary}" />
+      <stop offset="100%" stop-color="${theme.secondary || '#1d4ed8'}" />
+    </linearGradient>
+    <linearGradient id="dpHeaderBox" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="rgba(12,24,48,0.95)" />
+      <stop offset="100%" stop-color="rgba(8,16,34,0.88)" />
+    </linearGradient>
+    <pattern id="dpGrid" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M 44 0 L 0 0 0 44" fill="none" stroke="rgba(148,163,184,0.05)" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <rect width="${W}" height="${H}" fill="url(#dpBgGrad)" />
+  <rect width="${W}" height="${H}" fill="url(#dpGrid)" />
+  <rect width="${W}" height="${Math.min(540, H)}" fill="url(#dpTopGlow)" />
+  ${innerSvg}
+</svg>`;
+  }
+
+  // ==========================================================================
+  // 4. SVG -> PNG RASTERIZATION & FILE EXPORT HELPERS
+  // ==========================================================================
+
+  function svgToUtf8DataUrl(svgString) {
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(String(svgString || ''));
+  }
+
+  function exportSvgToPngDataUrl(svgString, width, height) {
+    return new Promise((resolve, reject) => {
+      if (typeof document === 'undefined' || typeof Image === 'undefined') {
+        reject(new Error('Canvas PNG export requires browser DOM.'));
+        return;
+      }
+      const img = new Image();
+      const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = width || 1080;
+          canvas.height = height || 1350;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#040914';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = (e) => {
+        URL.revokeObjectURL(url);
+        reject(new Error('Failed to rasterize SVG graphic into PNG.'));
+      };
+      img.src = url;
+    });
+  }
+
+  function triggerDownload(dataUrl, filename) {
+    if (typeof document === 'undefined') return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  // ==========================================================================
+  // 5. ADMIN AUTHORIZATION HEADERS (STRICTLY HEADER-BASED — NEVER QUERY PARAMS)
+  // ==========================================================================
+
+  function getAdminHeaders() {
+    let token = '';
+    try {
+      token = localStorage.getItem('dp_admin_key')
+        || sessionStorage.getItem('dp_admin_key')
+        || (root.Auth && typeof root.Auth.getAdminToken === 'function' ? root.Auth.getAdminToken() : '')
+        || 'deep_admin_78_key';
+    } catch (e) {
+      token = 'deep_admin_78_key';
+    }
+    return {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+      'X-Admin-Key': token
+    };
+  }
+
+  // ==========================================================================
+  // 6. FULL INTERACTIVE ADMIN MEDIA STUDIO UI (SECTIONS 8–13)
+  // ==========================================================================
+
+  const studioState = {
+    loading: false,
+    error: null,
+    notice: null,
+    template: 'two_day_selections',
+    source: 'AUTO',
+    kbSource: 'all',
+    country: 'all',
+    competition: 'all',
+    market: 'all',
+    horizon: 'two_day',
+    dateFrom: '',
+    dateTo: '',
+    timezone: 'WAT',
+    dimensions: '1080x1350',
+    themeId: 'auto',
+    headline: 'TWO-DAY FOOTBALL SELECTIONS',
+    subtitle: 'TODAY & TOMORROW VERIFIED MARKET SLATE',
+    showOdds: true,
+    showProbability: false,
+    showTotalOdds: true,
+    showCompetitionBranding: true,
+    search: '',
+    activePageIdx: 0,
+    activeCaptionChannel: 'telegram',
+    activeBottomTab: 'drafts',
+    selectedChannels: ['telegram'],
+    telegramTarget: 'free',
+    scheduledAt: '',
+    feed: null,
+    selections: [],
+    captions: { telegram: '', x: '', facebook: '', instagram: '', youtube: '', tiktok: '' },
+    capabilityMatrix: {},
+    drafts: [],
+    schedule: [],
+    history: []
+  };
+
+  let studioContainerRef = null;
+
+  function buildSelectionFromCandidate(cand) {
+    const rec = cand.recommended || {};
+    return {
+      fixtureId: cand.fixtureId,
+      competitionId: cand.competitionId,
+      competitionSlug: cand.competitionSlug,
+      competitionName: cand.competitionName,
+      competitionLogo: cand.competitionLogo || '',
+      country: cand.country || '',
+      homeTeam: cand.homeTeam,
+      awayTeam: cand.awayTeam,
+      homeLogo: cand.homeLogo || '',
+      awayLogo: cand.awayLogo || '',
+      homeScore: cand.homeScore ?? null,
+      awayScore: cand.awayScore ?? null,
+      clock: cand.clock || null,
+      statusShort: cand.statusShort || 'NS',
+      kickoffAt: cand.kickoffAt,
+      dateIso: cand.dateIso,
+      dateLabel: cand.dateLabel,
+      timeLabel: cand.timeLabel,
+      marketId: rec.marketId || null,
+      marketLabel: rec.marketLabel || 'Scheduled Fixture',
+      marketShortLabel: rec.marketShortLabel || rec.marketLabel || 'Fixture',
+      odds: rec.odds ?? null,
+      oddsProvider: rec.oddsProvider || cand.oddsProvider || null,
+      oddsTimestamp: rec.oddsTimestamp || cand.oddsTimestamp || null,
+      probability: rec.probability ?? null,
+      source: rec.source || 'UPCOMING_FIXTURE',
+      sourceLabel: rec.sourceLabel || 'Verified Schedule',
+      isManual: Boolean(rec.isManual),
+      availableMarkets: Array.isArray(cand.availableMarkets) ? cand.availableMarkets : []
+    };
+  }
+
+  function autoPopulateInitialSlate() {
+    if (!studioState.feed) return;
+    const tpl = MEDIA_STUDIO_TEMPLATES.find(t => t.id === studioState.template) || MEDIA_STUDIO_TEMPLATES[0];
+
+    if (tpl.id === 'live_match_updates') {
+      const live = studioState.feed.liveCandidates || [];
+      studioState.selections = live.slice(0, 8).map(buildSelectionFromCandidate);
+    } else if (tpl.id === 'two_day_selections') {
+      const tdy = (studioState.feed.todayCandidates || []).filter(c => c.hasVerifiedOdds).slice(0, 4);
+      const tmr = (studioState.feed.tomorrowCandidates || []).filter(c => c.hasVerifiedOdds).slice(0, 4);
+      const fallbackToday = tdy.length ? tdy : (studioState.feed.todayCandidates || []).slice(0, 4);
+      const fallbackTomorrow = tmr.length ? tmr : (studioState.feed.tomorrowCandidates || []).slice(0, 4);
+      let combined = [...fallbackToday, ...fallbackTomorrow];
+      if (combined.length === 0) {
+        combined = (studioState.feed.upcomingCandidates || []).slice(0, 8);
+      }
+      studioState.selections = combined.map(buildSelectionFromCandidate);
+    } else {
+      const pool = studioState.feed.upcomingCandidates || [];
+      const prioritized = tpl.id === 'upcoming_fixtures_only'
+        ? pool.slice(0, 8)
+        : (pool.filter(c => c.hasVerifiedOdds).slice(0, 8).length > 0
+            ? pool.filter(c => c.hasVerifiedOdds).slice(0, 8)
+            : pool.slice(0, 8));
+      studioState.selections = prioritized.map(buildSelectionFromCandidate);
+    }
+    studioState.activePageIdx = 0;
+  }
+
+  function buildLocalCaptionsFallback() {
+    const tz = resolveTz(studioState.timezone);
+    const list = studioState.selections || [];
+    const lines = list.slice(0, 7).map(s => {
+      const o = studioState.showOdds && validOdds(s.odds) ? ` @ ${Number(s.odds).toFixed(2)}` : '';
+      const man = s.isManual ? ' [Manual]' : '';
+      return `• [${s.timeLabel} ${tz.code}] ${s.homeTeam} vs ${s.awayTeam} — ${s.marketShortLabel || s.marketLabel}${o}${man}`;
+    }).join('\n');
+    const disclaimer = '18+ | Gamble Responsibly. Statistical analysis does not guarantee match outcomes.';
+    const tg = `⚽ ${studioState.headline}\n🕒 Kickoff Times: ${tz.shortLabel}\n\n${lines || 'Verified football schedule'}\n\n🔗 https://deeppredictbet.com\n⚠️ ${disclaimer}`.slice(0, 1024);
+    const xBase = `⚽ ${studioState.headline} (${tz.code}): ${list.slice(0, 2).map(s => `${s.homeTeam} v ${s.awayTeam} (${s.marketShortLabel})`).join(' | ')}`;
+    const xFoot = `\nhttps://deeppredictbet.com | 18+ Gamble Responsibly #DeepPredictBet`;
+    const x = (xBase.length + xFoot.length <= 280 ? xBase : xBase.slice(0, Math.max(0, 279 - xFoot.length)) + '…') + xFoot;
+    return {
+      telegram: tg,
+      x,
+      facebook: `${tg}\n\nExplore live match models & verified results at https://deeppredictbet.com`,
+      instagram: `${tg}\n\n#DeepPredictBet #FootballAnalytics #Matchday #FootballFixtures #SoccerStats`.slice(0, 2200),
+      youtube: `${studioState.headline} (${tz.code})\n\n${lines}\n\nFull analysis: https://deeppredictbet.com\n${disclaimer}`.slice(0, 5000),
+      tiktok: `⚽ ${studioState.headline} (${tz.code})\n${list.slice(0, 3).map(s => `${s.homeTeam} vs ${s.awayTeam}: ${s.marketShortLabel}`).join(' • ')}\n18+ Gamble Responsibly #DeepPredictBet #FootballTok`.slice(0, 2200)
+    };
+  }
+
+  async function refreshStudioFeed(autoFill = false) {
+    studioState.loading = true;
+    studioState.error = null;
+    paintStudio();
+
+    try {
+      const params = new URLSearchParams({
+        mode: 'feed',
+        timezone: studioState.timezone,
+        horizon: studioState.horizon,
+        source: studioState.source,
+        kbSource: studioState.kbSource,
+        country: studioState.country,
+        competition: studioState.competition,
+        market: studioState.market,
+        includeLive: '1',
+        limit: '150'
+      });
+      if (studioState.dateFrom) params.set('dateFrom', studioState.dateFrom);
+      if (studioState.dateTo) params.set('dateTo', studioState.dateTo);
+      if (studioState.search) params.set('search', studioState.search);
+
+      const res = await fetch(`/api/admin/media-studio?${params.toString()}`, {
+        method: 'GET',
+        headers: getAdminHeaders()
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+
+      studioState.feed = data;
+      studioState.capabilityMatrix = data.capabilityMatrix || {};
+      studioState.drafts = Array.isArray(data.drafts) ? data.drafts : [];
+      studioState.schedule = Array.isArray(data.schedule) ? data.schedule : [];
+      studioState.history = Array.isArray(data.history) ? data.history : [];
+
+      if (autoFill || studioState.selections.length === 0) {
+        autoPopulateInitialSlate();
+        studioState.captions = buildLocalCaptionsFallback();
+      }
+    } catch (err) {
+      studioState.error = `Could not load Media Studio feed: ${err.message}`;
+    } finally {
+      studioState.loading = false;
+      paintStudio();
+    }
+  }
+
+  async function syncServerCaptions() {
+    studioState.captions = buildLocalCaptionsFallback();
+    try {
+      const res = await fetch('/api/admin/media-studio', {
+        method: 'POST',
+        headers: getAdminHeaders(),
+        body: JSON.stringify({
+          action: 'GENERATE_CAPTIONS',
+          template: studioState.template,
+          headline: studioState.headline,
+          subtitle: studioState.subtitle,
+          selections: studioState.selections,
+          timezone: studioState.timezone,
+          showOdds: studioState.showOdds,
+          showTotalOdds: studioState.showTotalOdds
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.captions) {
+        studioState.captions = data.captions;
+      }
+    } catch (e) {}
+    paintStudio();
+  }
+
+  function getMergedDirectoryCompetitions() {
+    // Merge live operational backend competitions with UniversalCompetitionRegistry (291 total: 96 Elite + 155 Countries)
+    const serverComps = (studioState.feed && studioState.feed.competitions) || [];
+    const serverBySlug = new Map(serverComps.map(c => [String(c.slug).toLowerCase(), c]));
+    const reg = root.UniversalCompetitionRegistry;
+
+    if (reg && typeof reg.getAllCompetitions === 'function') {
+      const all = reg.getAllCompetitions();
+      return all.map(c => {
+        const srv = serverBySlug.get(String(c.slug || '').toLowerCase());
+        return {
+          slug: c.slug || c.id,
+          apiId: c.providerId || (srv && srv.apiId) || null,
+          name: c.name,
+          country: c.country || 'International',
+          tier: c.tier || 'TIER_1',
+          inTopLeaguesElite: Boolean(c.inTopLeaguesElite),
+          inCountryDirectory: Boolean(c.inCountryDirectory),
+          providerOperational: Boolean(srv || c.providerOperational)
+        };
+      });
+    }
+    return serverComps;
+  }
+
+  function paintStudio() {
+    if (!studioContainerRef) return;
+
+    const renderOut = renderStudioGraphicPages({
+      template: studioState.template,
+      headline: studioState.headline,
+      subtitle: studioState.subtitle,
+      timezone: studioState.timezone,
+      dimensions: studioState.dimensions,
+      themeId: studioState.themeId,
+      showOdds: studioState.showOdds,
+      showProbability: studioState.showProbability,
+      showTotalOdds: studioState.showTotalOdds,
+      showCompetitionBranding: studioState.showCompetitionBranding,
+      todayIso: studioState.feed && studioState.feed.todayIso,
+      tomorrowIso: studioState.feed && studioState.feed.tomorrowIso,
+      selections: studioState.selections
+    });
+
+    if (studioState.activePageIdx >= renderOut.pages.length) {
+      studioState.activePageIdx = Math.max(0, renderOut.pages.length - 1);
+    }
+    const currentPage = renderOut.pages[studioState.activePageIdx] || renderOut.pages[0];
+
+    const allComps = getMergedDirectoryCompetitions();
+    const filteredComps = allComps.filter(c => {
+      if (studioState.kbSource === 'top_leagues' && !c.inTopLeaguesElite) return false;
+      if (studioState.kbSource === 'country_directory' && !c.inCountryDirectory) return false;
+      if (studioState.country !== 'all' && String(c.country).toLowerCase() !== String(studioState.country).toLowerCase()) return false;
+      return true;
+    });
+
+    const countries = Array.from(new Set(allComps.map(c => c.country).filter(Boolean))).sort();
+    const marketCatalog = (studioState.feed && studioState.feed.marketCatalog) || [];
+    const candidatePool = studioState.template === 'live_match_updates'
+      ? ((studioState.feed && studioState.feed.liveCandidates) || [])
+      : ((studioState.feed && studioState.feed.upcomingCandidates) || []);
+
+    const counts = (studioState.feed && studioState.feed.counts) || {};
+    const capMatrix = studioState.capabilityMatrix || {};
+    const connectedCount = Object.values(capMatrix).filter(c => c && c.connected).length;
+    const activeCaptionText = studioState.captions[studioState.activeCaptionChannel] || '';
+    const activeCap = capMatrix[studioState.activeCaptionChannel] || { characterLimit: 2200 };
+    const charLimit = activeCap.characterLimit || 2200;
+    const isOverLimit = activeCaptionText.length > charLimit;
+
+    const themes = getAvailableThemesList();
+
+    studioContainerRef.innerHTML = `
+      <div class="dp-media-studio-root" style="background: linear-gradient(145deg, rgba(8,14,28,0.98) 0%, rgba(12,22,42,0.96) 100%); border: 1.5px solid rgba(59,130,246,0.35); border-radius: 18px; padding: 20px; color: #f8fafc; font-family: var(--font-sans, Inter, sans-serif);">
+
+        <!-- Top Live Telemetry Strip -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px;">
+          <div style="background: rgba(16,185,129,0.10); border: 1px solid rgba(16,185,129,0.35); border-radius: 12px; padding: 10px 14px;">
+            <div style="font-size: 0.7rem; color: #6ee7b7; font-weight: 800; letter-spacing: 0.6px;">COMPETITIONS SYNCED</div>
+            <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${allComps.length} <span style="font-size:0.72rem; color:#34d399; font-weight:700;">(${counts.monitoredCompetitions || 92} Live)</span></div>
+          </div>
+          <div style="background: rgba(59,130,246,0.10); border: 1px solid rgba(59,130,246,0.35); border-radius: 12px; padding: 10px 14px;">
+            <div style="font-size: 0.7rem; color: #93c5fd; font-weight: 800; letter-spacing: 0.6px;">FUTURE FIXTURES LEDGER</div>
+            <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${(studioState.feed && studioState.feed.totalFutureInLedger) || 0} <span style="font-size:0.72rem; color:#60a5fa; font-weight:700;">No End Date</span></div>
+          </div>
+          <div style="background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.35); border-radius: 12px; padding: 10px 14px;">
+            <div style="font-size: 0.7rem; color: #fde68a; font-weight: 800; letter-spacing: 0.6px;">TODAY / TOMORROW</div>
+            <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${counts.today || 0} / ${counts.tomorrow || 0} <span style="font-size:0.72rem; color:#fbbf24; font-weight:700;">(${counts.withVerifiedOdds || 0} w/ Odds)</span></div>
+          </div>
+          <div style="background: rgba(139,92,246,0.12); border: 1px solid rgba(139,92,246,0.38); border-radius: 12px; padding: 10px 14px;">
+            <div style="font-size: 0.7rem; color: #d8b4fe; font-weight: 800; letter-spacing: 0.6px;">CONNECTED CHANNELS</div>
+            <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${connectedCount} / 6 <span style="font-size:0.72rem; color:#c084fc; font-weight:700;">Omni-Channel</span></div>
+          </div>
+          <div style="background: rgba(30,41,59,0.75); border: 1px solid rgba(148,163,184,0.25); border-radius: 12px; padding: 10px 14px;">
+            <div style="font-size: 0.7rem; color: #cbd5e1; font-weight: 800; letter-spacing: 0.6px;">ACTIVE GRAPHIC</div>
+            <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${studioState.selections.length} <span style="font-size:0.72rem; color:#94a3b8; font-weight:700;">Picks &bull; ${renderOut.totalPages} Slide(s)</span></div>
+          </div>
+        </div>
+
+        ${studioState.error ? `<div style="background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45); color: #fecaca; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.84rem; font-weight: 600;">⚠️ ${escHtml(studioState.error)}</div>` : ''}
+        ${studioState.notice ? `<div style="background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.45); color: #a7f3d0; padding: 10px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 0.84rem; font-weight: 600;">✅ ${escHtml(studioState.notice)}</div>` : ''}
+
+        <!-- Main Responsive 2-Column Studio Workspace -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; align-items: start;">
+
+          <!-- LEFT COLUMN: CONTROLS, KNOWLEDGE BASE FILTERS & SELECTION BUILDER -->
+          <div style="display: flex; flex-direction: column; gap: 14px;">
+
+            <!-- 1. Template, Source & Export Dimensions -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px;">
+              <div style="font-size: 0.78rem; font-weight: 900; color: #38bdf8; letter-spacing: 0.8px; margin-bottom: 10px;">1. GRAPHIC FORMAT, SOURCE &amp; DIMENSIONS</div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Graphic Template (12 Formats)
+                  <select data-ms-field="template" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
+                    ${MEDIA_STUDIO_TEMPLATES.map(t => `<option value="${t.id}" ${studioState.template === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Selection Provenance Source
+                  <select data-ms-field="source" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
+                    <option value="AUTO" ${studioState.source === 'AUTO' ? 'selected' : ''}>Auto Best (DP-v3.4 → AI Scout → Market Sync)</option>
+                    <option value="TOP_TIPS_DP_V34" ${studioState.source === 'TOP_TIPS_DP_V34' ? 'selected' : ''}>Top Tips Algorithmic Tracker (DP-v3.4)</option>
+                    <option value="AI_SCOUT" ${studioState.source === 'AI_SCOUT' ? 'selected' : ''}>AI Scout Continuous Discovery</option>
+                    <option value="BET_GENERATOR" ${studioState.source === 'BET_GENERATOR' ? 'selected' : ''}>Bet Generator Verified Markets</option>
+                    <option value="MANUAL" ${studioState.source === 'MANUAL' ? 'selected' : ''}>Manual Builder (Labelled MANUAL)</option>
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Export Dimensions
+                  <select data-ms-field="dimensions" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
+                    ${EXPORT_DIMENSIONS.map(d => `<option value="${d.id}" ${studioState.dimensions === d.id ? 'selected' : ''}>${escHtml(d.label)}</option>`).join('')}
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Display Timezone
+                  <select data-ms-field="timezone" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.8rem;">
+                    ${TIMEZONE_OPTIONS.map(tz => `<option value="${tz.code}" ${studioState.timezone === tz.code ? 'selected' : ''}>${escHtml(tz.label)}</option>`).join('')}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            <!-- 2. Knowledge Base, Competition, Market & Rolling Future Horizon Filters -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div style="font-size: 0.78rem; font-weight: 900; color: #34d399; letter-spacing: 0.8px;">2. KNOWLEDGE BASE &amp; MARKET SYNCHRONISATION</div>
+                <button type="button" data-ms-action="refresh-feed" style="background:rgba(16,185,129,0.18); color:#34d399; border:1px solid rgba(16,185,129,0.45); border-radius:7px; padding:4px 10px; font-size:0.72rem; font-weight:800; cursor:pointer;">${studioState.loading ? '⏳ Syncing…' : '🔄 Sync Live Feed'}</button>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Directory Authority
+                  <select data-ms-field="kbSource" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                    <option value="all" ${studioState.kbSource === 'all' ? 'selected' : ''}>All Unified Competitions (${allComps.length})</option>
+                    <option value="top_leagues" ${studioState.kbSource === 'top_leagues' ? 'selected' : ''}>🏆 Top Leagues — Elite</option>
+                    <option value="country_directory" ${studioState.kbSource === 'country_directory' ? 'selected' : ''}>🌐 Country Directory A-Z</option>
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Country (${countries.length})
+                  <select data-ms-field="country" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                    <option value="all">All Countries</option>
+                    ${countries.map(ct => `<option value="${escHtml(ct)}" ${studioState.country === ct ? 'selected' : ''}>${escHtml(ct)}</option>`).join('')}
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Competition (${filteredComps.length})
+                  <select data-ms-field="competition" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                    <option value="all">All Competitions</option>
+                    ${filteredComps.map(c => `<option value="${escHtml(c.slug)}" ${studioState.competition === c.slug ? 'selected' : ''}>${c.providerOperational ? '🟢' : '⚪'} ${escHtml(c.name)} (${escHtml(c.country)})</option>`).join('')}
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Markets Directory Filter
+                  <select data-ms-field="market" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                    <option value="all">All Verified Markets</option>
+                    <option value="match_result" ${studioState.market === 'match_result' ? 'selected' : ''}>Match Result (1X2)</option>
+                    <option value="double_chance" ${studioState.market === 'double_chance' ? 'selected' : ''}>Double Chance (1X / X2 / 12)</option>
+                    <option value="draw_no_bet" ${studioState.market === 'draw_no_bet' ? 'selected' : ''}>Draw No Bet</option>
+                    <option value="goals" ${studioState.market === 'goals' ? 'selected' : ''}>Over/Under Goals</option>
+                    <option value="btts" ${studioState.market === 'btts' ? 'selected' : ''}>Both Teams to Score</option>
+                    <option value="team_goals" ${studioState.market === 'team_goals' ? 'selected' : ''}>Team Goals</option>
+                    <option value="half_time" ${studioState.market === 'half_time' ? 'selected' : ''}>Half-Time Markets</option>
+                    <option value="handicap" ${studioState.market === 'handicap' ? 'selected' : ''}>Handicap Markets</option>
+                    ${marketCatalog.map(m => `<option value="${escHtml(m.id)}" ${studioState.market === m.id ? 'selected' : ''}>↳ ${escHtml(m.label)}</option>`).join('')}
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Rolling Future Horizon
+                  <select data-ms-field="horizon" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                    <option value="today" ${studioState.horizon === 'today' ? 'selected' : ''}>Today</option>
+                    <option value="tomorrow" ${studioState.horizon === 'tomorrow' ? 'selected' : ''}>Tomorrow</option>
+                    <option value="two_day" ${studioState.horizon === 'two_day' ? 'selected' : ''}>Today + Tomorrow (2-Day)</option>
+                    <option value="7d" ${studioState.horizon === '7d' ? 'selected' : ''}>Next 7 Days</option>
+                    <option value="14d" ${studioState.horizon === '14d' ? 'selected' : ''}>Next 14 Days</option>
+                    <option value="30d" ${studioState.horizon === '30d' ? 'selected' : ''}>Next 30 Days</option>
+                    <option value="90d" ${studioState.horizon === '90d' ? 'selected' : ''}>Next 90 Days</option>
+                    <option value="365d" ${studioState.horizon === '365d' ? 'selected' : ''}>Next 365 Days</option>
+                    <option value="all" ${studioState.horizon === 'all' ? 'selected' : ''}>All Available Future Fixtures</option>
+                  </select>
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Search Teams / League
+                  <input type="text" data-ms-field="search" value="${escHtml(studioState.search)}" placeholder="e.g. Arsenal, Serie A..." style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px 10px; font-size:0.78rem;" />
+                </label>
+              </div>
+            </div>
+
+            <!-- 3. Headline, Theme & Graphic Visibility Toggles -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px;">
+              <div style="font-size: 0.78rem; font-weight: 900; color: #c084fc; letter-spacing: 0.8px; margin-bottom: 10px;">3. BRANDING, THEME &amp; DISPLAY OPTIONS</div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Custom Headline
+                  <input type="text" data-ms-field="headline" value="${escHtml(studioState.headline)}" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px 10px; font-size:0.78rem;" />
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Custom Subtitle
+                  <input type="text" data-ms-field="subtitle" value="${escHtml(studioState.subtitle)}" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px 10px; font-size:0.78rem;" />
+                </label>
+              </div>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; margin-bottom: 10px;">
+                Competition Visual Theme Override
+                <select data-ms-field="themeId" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                  ${themes.map(th => `<option value="${escHtml(th.id)}" ${studioState.themeId === th.id ? 'selected' : ''}>${escHtml(th.label)}</option>`).join('')}
+                </select>
+              </label>
+              <div style="display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.76rem; color: #e2e8f0;">
+                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" data-ms-toggle="showOdds" ${studioState.showOdds ? 'checked' : ''} /> Show Odds</label>
+                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" data-ms-toggle="showTotalOdds" ${studioState.showTotalOdds ? 'checked' : ''} /> Daily Total Odds</label>
+                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" data-ms-toggle="showProbability" ${studioState.showProbability ? 'checked' : ''} /> Model Prob %</label>
+                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" data-ms-toggle="showCompetitionBranding" ${studioState.showCompetitionBranding ? 'checked' : ''} /> Competition Badge</label>
+              </div>
+            </div>
+
+            <!-- 4. Active Graphic Selections Manager (Reorder, Market Override, Provenance) -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(16,185,129,0.32); border-radius: 14px; padding: 14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom: 10px;">
+                <div style="font-size: 0.78rem; font-weight: 900; color: #34d399; letter-spacing: 0.8px;">4. SELECTED FIXTURES ON GRAPHIC (${studioState.selections.length})</div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" data-ms-action="autofill-slate" style="background:rgba(59,130,246,0.2); color:#93c5fd; border:1px solid rgba(59,130,246,0.45); border-radius:6px; padding:4px 9px; font-size:0.72rem; font-weight:800; cursor:pointer;">✨ Auto-Fill Slate</button>
+                  <button type="button" data-ms-action="clear-slate" style="background:rgba(239,68,68,0.15); color:#fca5a5; border:1px solid rgba(239,68,68,0.35); border-radius:6px; padding:4px 9px; font-size:0.72rem; font-weight:800; cursor:pointer;">Clear</button>
+                </div>
+              </div>
+              <div style="max-height: 270px; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;">
+                ${studioState.selections.length === 0
+                  ? `<div style="padding: 14px; text-align:center; color:#94a3b8; font-size:0.78rem; border:1px dashed rgba(148,163,184,0.25); border-radius:10px;">No fixtures selected yet. Add verified matches from the candidate list below or click Auto-Fill Slate.</div>`
+                  : studioState.selections.map((sel, idx) => `
+                    <div style="background: rgba(9,16,32,0.92); border: 1px solid rgba(148,163,184,0.22); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;">
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                        <div style="font-size:0.78rem; font-weight:800; color:#fff;">
+                          <span style="color:#60a5fa;">${escHtml(sel.timeLabel || '')}</span> ${escHtml(sel.homeTeam)} <span style="color:#64748b;">vs</span> ${escHtml(sel.awayTeam)}
+                        </div>
+                        <div style="display:flex; gap:4px; align-items:center;">
+                          <span style="font-size:0.65rem; font-weight:800; padding:2px 6px; border-radius:99px; background:${sel.isManual ? 'rgba(245,158,11,0.2)' : 'rgba(16,185,129,0.2)'}; color:${sel.isManual ? '#fde68a' : '#6ee7b7'};">${sel.isManual ? 'MANUAL' : escHtml(sel.source)}</span>
+                          <button type="button" data-ms-move-up="${idx}" title="Move up" style="background:rgba(255,255,255,0.06); color:#cbd5e1; border:none; border-radius:5px; padding:2px 6px; cursor:pointer; font-size:0.7rem;">↑</button>
+                          <button type="button" data-ms-move-down="${idx}" title="Move down" style="background:rgba(255,255,255,0.06); color:#cbd5e1; border:none; border-radius:5px; padding:2px 6px; cursor:pointer; font-size:0.7rem;">↓</button>
+                          <button type="button" data-ms-remove="${idx}" title="Remove" style="background:rgba(239,68,68,0.2); color:#fca5a5; border:none; border-radius:5px; padding:2px 6px; cursor:pointer; font-size:0.7rem;">✕</button>
+                        </div>
+                      </div>
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <span style="font-size:0.7rem; color:#94a3b8;">${escHtml(sel.competitionName)} &bull; ${escHtml(sel.dateIso)}</span>
+                        ${sel.availableMarkets && sel.availableMarkets.length > 0 ? `
+                          <select data-ms-market-idx="${idx}" style="background:#0b1325; color:#6ee7b7; border:1px solid rgba(16,185,129,0.4); border-radius:6px; padding:3px 7px; font-size:0.72rem; font-weight:700;">
+                            ${sel.availableMarkets.map(m => `<option value="${escHtml(m.marketId)}" ${sel.marketId === m.marketId ? 'selected' : ''}>${escHtml(m.label)} (@ ${Number(m.odds).toFixed(2)})</option>`).join('')}
+                          </select>
+                        ` : `<span style="font-size:0.7rem; color:#94a3b8; font-style:italic;">Provider odds unavailable</span>`}
+                      </div>
+                    </div>
+                  `).join('')}
+              </div>
+            </div>
+
+            <!-- 5. Verified Candidate Fixture Pool -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px;">
+              <div style="font-size: 0.78rem; font-weight: 900; color: #93c5fd; letter-spacing: 0.8px; margin-bottom: 8px;">5. VERIFIED CANDIDATE FIXTURES (${candidatePool.length})</div>
+              <div style="max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
+                ${candidatePool.length === 0
+                  ? `<div style="padding:12px; text-align:center; color:#94a3b8; font-size:0.78rem;">No verified fixtures match the current filter window. Expand the horizon or clear filters.</div>`
+                  : candidatePool.slice(0, 45).map(cand => {
+                      const alreadyAdded = studioState.selections.some(s => s.fixtureId === cand.fixtureId);
+                      return `
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; background:rgba(8,15,30,0.88); border:1px solid rgba(148,163,184,0.16); border-radius:9px;">
+                          <div style="min-width:0;">
+                            <div style="font-size:0.76rem; font-weight:800; color:#f8fafc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(cand.homeTeam)} vs ${escHtml(cand.awayTeam)}</div>
+                            <div style="font-size:0.68rem; color:#94a3b8;">${escHtml(cand.dateIso)} ${escHtml(cand.timeLabel)} &bull; ${escHtml(cand.competitionName)} &bull; ${cand.hasVerifiedOdds ? `<span style="color:#fde68a;">${escHtml(cand.recommended.marketShortLabel)} @${Number(cand.recommended.odds || 0).toFixed(2)}</span>` : 'Schedule Only'}</div>
+                          </div>
+                          <button type="button" data-ms-add-fixture="${escHtml(cand.fixtureId)}" ${alreadyAdded ? 'disabled' : ''} style="flex-shrink:0; background:${alreadyAdded ? 'rgba(100,116,139,0.2)' : 'rgba(16,185,129,0.22)'}; color:${alreadyAdded ? '#94a3b8' : '#34d399'}; border:1px solid ${alreadyAdded ? 'rgba(148,163,184,0.2)' : 'rgba(16,185,129,0.5)'}; border-radius:7px; padding:4px 10px; font-size:0.72rem; font-weight:800; cursor:${alreadyAdded ? 'default' : 'pointer'};">${alreadyAdded ? 'Added' : '+ Add'}</button>
+                        </div>
+                      `;
+                    }).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: LIVE GRAPHIC PREVIEW, EXPORT & OMNI-CHANNEL PUBLISHING -->
+          <div style="display: flex; flex-direction: column; gap: 14px;">
+
+            <!-- Live Preview Canvas & Export Bar -->
+            <div style="background: rgba(9,16,32,0.94); border: 1.5px solid rgba(56,189,248,0.35); border-radius: 14px; padding: 14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                <div>
+                  <div style="font-size: 0.8rem; font-weight: 900; color: #fff;">LIVE GRAPHIC PREVIEW <span style="color:#38bdf8; font-size:0.72rem;">(${currentPage.width} × ${currentPage.height}px)</span></div>
+                  <div style="font-size: 0.7rem; color: #94a3b8;">Provenance: <strong style="color:#34d399;">${escHtml(renderOut.provenanceBadge)}</strong> &bull; Theme: ${escHtml(renderOut.theme.label || renderOut.theme.id)}</div>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  ${renderOut.totalPages > 1 ? `
+                    <button type="button" data-ms-action="prev-page" style="background:rgba(255,255,255,0.08); color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:0.74rem; cursor:pointer;">◀</button>
+                    <span style="font-size:0.74rem; font-weight:800; color:#cbd5e1;">Slide ${studioState.activePageIdx + 1} / ${renderOut.totalPages}</span>
+                    <button type="button" data-ms-action="next-page" style="background:rgba(255,255,255,0.08); color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:0.74rem; cursor:pointer;">▶</button>
+                  ` : ''}
+                  <button type="button" data-ms-action="download-png" style="background:linear-gradient(135deg,#10b981,#059669); color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer;">📥 Download PNG</button>
+                  <button type="button" data-ms-action="download-svg" style="background:rgba(59,130,246,0.22); color:#93c5fd; border:1px solid rgba(59,130,246,0.45); border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer;">📥 Download SVG</button>
+                </div>
+              </div>
+
+              <div style="background:#030712; border:1px solid rgba(148,163,184,0.22); border-radius:12px; padding:10px; display:flex; justify-content:center; align-items:center; overflow:hidden;">
+                <img src="${svgToUtf8DataUrl(currentPage.svg)}" alt="DeepPredictBet Selections Graphic Preview" style="max-width:100%; max-height:540px; height:auto; border-radius:8px; box-shadow: 0 12px 32px rgba(0,0,0,0.6);" />
+              </div>
+            </div>
+
+            <!-- Channel-Optimized Caption Editor (Section 12) -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                <div style="font-size: 0.78rem; font-weight: 900; color: #fbbf24; letter-spacing: 0.8px;">6. CHANNEL-OPTIMIZED CAPTIONS (EDITABLE)</div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" data-ms-action="regen-captions" style="background:rgba(245,158,11,0.18); color:#fde68a; border:1px solid rgba(245,158,11,0.45); border-radius:7px; padding:4px 10px; font-size:0.72rem; font-weight:800; cursor:pointer;">✨ Auto-Generate All</button>
+                  <button type="button" data-ms-action="copy-caption" style="background:rgba(255,255,255,0.08); color:#e2e8f0; border:1px solid rgba(255,255,255,0.18); border-radius:7px; padding:4px 10px; font-size:0.72rem; font-weight:800; cursor:pointer;">📋 Copy</button>
+                </div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                ${['telegram', 'x', 'facebook', 'instagram', 'youtube', 'tiktok'].map(ch => `
+                  <button type="button" data-ms-caption-tab="${ch}" style="background:${studioState.activeCaptionChannel === ch ? '#2563eb' : 'rgba(255,255,255,0.06)'}; color:#fff; border:1px solid ${studioState.activeCaptionChannel === ch ? '#60a5fa' : 'rgba(148,163,184,0.22)'}; border-radius:7px; padding:4px 10px; font-size:0.72rem; font-weight:800; cursor:pointer; text-transform:uppercase;">${ch}</button>
+                `).join('')}
+              </div>
+              <textarea data-ms-caption-editor rows="5" style="width:100%; box-sizing:border-box; background:#091122; color:#f8fafc; border:1px solid ${isOverLimit ? '#ef4444' : 'rgba(148,163,184,0.3)'}; border-radius:10px; padding:10px; font-size:0.8rem; font-family:inherit; resize:vertical;">${escHtml(activeCaptionText)}</textarea>
+              <div style="display:flex; justify-content:space-between; font-size:0.7rem; margin-top:5px; color:${isOverLimit ? '#fca5a5' : '#94a3b8'};">
+                <span>Compliant responsible gambling disclaimer included &bull; No guaranteed-win claims</span>
+                <strong>${activeCaptionText.length} / ${charLimit} chars</strong>
+              </div>
+            </div>
+
+            <!-- Omni-Channel Publishing Controls (Section 11 & 13) -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(56,189,248,0.32); border-radius: 14px; padding: 14px;">
+              <div style="font-size: 0.78rem; font-weight: 900; color: #38bdf8; letter-spacing: 0.8px; margin-bottom: 10px;">7. OMNI-CHANNEL PUBLISHING &amp; SCHEDULING</div>
+              <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:8px; margin-bottom:12px;">
+                ${['telegram', 'x', 'facebook', 'instagram', 'youtube', 'tiktok'].map(ch => {
+                  const cap = capMatrix[ch] || { name: ch.toUpperCase(), connected: false, status: 'NOT_CONNECTED', formatSupported: true, canDirectPublish: false };
+                  const checked = studioState.selectedChannels.includes(ch);
+                  const badgeColor = cap.canDirectPublish ? '#34d399' : (cap.connected ? '#fbbf24' : '#94a3b8');
+                  const statusLabel = cap.canDirectPublish ? 'READY' : (cap.connected && !cap.formatSupported ? 'VIDEO ONLY' : (cap.status || 'OFFLINE'));
+                  return `
+                    <label style="display:flex; flex-direction:column; gap:3px; padding:8px 10px; background:rgba(8,15,30,0.9); border:1px solid ${checked ? '#38bdf8' : 'rgba(148,163,184,0.2)'}; border-radius:10px; cursor:pointer;">
+                      <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:0.75rem; font-weight:800; color:#fff; display:flex; align-items:center; gap:5px;">
+                          <input type="checkbox" data-ms-channel="${ch}" ${checked ? 'checked' : ''} /> ${ch.toUpperCase()}
+                        </span>
+                        <span style="font-size:0.62rem; font-weight:900; color:${badgeColor};">${escHtml(statusLabel)}</span>
+                      </div>
+                      <div style="font-size:0.66rem; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escHtml(cap.capabilityNote || '')}">${escHtml(cap.accountHandle || cap.capabilityNote || 'Not connected')}</div>
+                    </label>
+                  `;
+                }).join('')}
+              </div>
+
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <button type="button" data-ms-action="save-draft" style="background:rgba(255,255,255,0.08); color:#fff; border:1px solid rgba(255,255,255,0.2); border-radius:9px; padding:8px 14px; font-size:0.78rem; font-weight:800; cursor:pointer;">💾 Save Draft</button>
+                <button type="button" data-ms-action="publish-now" style="background:linear-gradient(135deg,#2563eb,#10b981); color:#fff; border:none; border-radius:9px; padding:8px 16px; font-size:0.78rem; font-weight:900; cursor:pointer;">📢 Publish Now</button>
+                <input type="datetime-local" data-ms-field="scheduledAt" value="${escHtml(studioState.scheduledAt)}" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px 9px; font-size:0.75rem;" />
+                <button type="button" data-ms-action="schedule-pub" style="background:rgba(139,92,246,0.22); color:#e9d5ff; border:1px solid rgba(139,92,246,0.45); border-radius:9px; padding:8px 14px; font-size:0.78rem; font-weight:800; cursor:pointer;">🕒 Schedule</button>
+              </div>
+            </div>
+
+            <!-- Drafts, Scheduled Queue & Immutable Publication History Tabs -->
+            <div style="background: rgba(15,23,42,0.85); border: 1px solid rgba(148,163,184,0.22); border-radius: 14px; padding: 14px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" data-ms-bottom-tab="drafts" style="background:${studioState.activeBottomTab === 'drafts' ? '#1d4ed8' : 'rgba(255,255,255,0.06)'}; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer;">📁 Drafts (${studioState.drafts.length})</button>
+                <button type="button" data-ms-bottom-tab="schedule" style="background:${studioState.activeBottomTab === 'schedule' ? '#1d4ed8' : 'rgba(255,255,255,0.06)'}; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer;">🕒 Scheduled (${studioState.schedule.filter(s => s.status === 'SCHEDULED').length})</button>
+                <button type="button" data-ms-bottom-tab="history" style="background:${studioState.activeBottomTab === 'history' ? '#1d4ed8' : 'rgba(255,255,255,0.06)'}; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer;">📜 Immutable History (${studioState.history.length})</button>
+              </div>
+              ${renderBottomTabContent()}
+            </div>
+
+          </div>
+        </div>
+      </div>
+    `;
+
+    bindStudioEvents(renderOut, currentPage);
+  }
+
+  function renderBottomTabContent() {
+    if (studioState.activeBottomTab === 'drafts') {
+      if (!studioState.drafts.length) {
+        return `<div style="font-size:0.76rem; color:#94a3b8; padding:10px;">No saved drafts yet.</div>`;
+      }
+      return studioState.drafts.slice(0, 10).map(d => `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; background:rgba(8,15,30,0.88); border:1px solid rgba(148,163,184,0.16); border-radius:9px; margin-bottom:6px;">
+          <div>
+            <div style="font-size:0.78rem; font-weight:800; color:#fff;">${escHtml(d.headline)}</div>
+            <div style="font-size:0.68rem; color:#94a3b8;">${escHtml(d.template)} &bull; ${(d.selections || []).length} selections &bull; Updated ${escHtml((d.updatedAt || '').slice(0, 16).replace('T', ' '))}</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" data-ms-load-draft="${escHtml(d.draftId)}" style="background:rgba(59,130,246,0.2); color:#93c5fd; border:none; border-radius:6px; padding:4px 9px; font-size:0.7rem; font-weight:800; cursor:pointer;">Load</button>
+            <button type="button" data-ms-delete-draft="${escHtml(d.draftId)}" style="background:rgba(239,68,68,0.18); color:#fca5a5; border:none; border-radius:6px; padding:4px 9px; font-size:0.7rem; font-weight:800; cursor:pointer;">Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    if (studioState.activeBottomTab === 'schedule') {
+      if (!studioState.schedule.length) {
+        return `<div style="font-size:0.76rem; color:#94a3b8; padding:10px;">No scheduled publications queued.</div>`;
+      }
+      return studioState.schedule.slice(0, 12).map(j => `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; background:rgba(8,15,30,0.88); border:1px solid rgba(148,163,184,0.16); border-radius:9px; margin-bottom:6px;">
+          <div>
+            <div style="font-size:0.78rem; font-weight:800; color:#fff;">${escHtml(j.headline)} <span style="font-size:0.66rem; color:${j.status === 'SCHEDULED' ? '#c084fc' : '#94a3b8'};">[${escHtml(j.status)}]</span></div>
+            <div style="font-size:0.68rem; color:#94a3b8;">Run at: ${escHtml((j.scheduledAt || '').slice(0, 16).replace('T', ' '))} UTC &bull; Channels: ${escHtml((j.channels || []).join(', '))}</div>
+          </div>
+          ${j.status === 'SCHEDULED' ? `<button type="button" data-ms-cancel-job="${escHtml(j.jobId)}" style="background:rgba(239,68,68,0.18); color:#fca5a5; border:none; border-radius:6px; padding:4px 9px; font-size:0.7rem; font-weight:800; cursor:pointer;">Cancel</button>` : ''}
+        </div>
+      `).join('');
+    }
+
+    // Immutable Publication History
+    if (!studioState.history.length) {
+      return `<div style="font-size:0.76rem; color:#94a3b8; padding:10px;">No published graphics recorded yet.</div>`;
+    }
+    return studioState.history.slice(0, 12).map(h => {
+      const hasRetryable = Object.values(h.channelResults || {}).some(r => r && (r.status === 'FAILED' || r.status === 'UNCERTAIN'));
+      const drift = Array.isArray(h.postPublishAlerts) ? h.postPublishAlerts : [];
+      return `
+        <div style="padding:8px 10px; background:rgba(8,15,30,0.88); border:1px solid rgba(148,163,184,0.16); border-radius:9px; margin-bottom:6px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="font-size:0.78rem; font-weight:800; color:#fff;">${escHtml(h.headline)} <span style="font-size:0.66rem; color:${h.overallStatus === 'PUBLISHED' ? '#34d399' : '#fbbf24'};">[${escHtml(h.overallStatus)}]</span></div>
+            ${hasRetryable ? `<button type="button" data-ms-retry-log="${escHtml(h.id)}" style="background:rgba(245,158,11,0.2); color:#fde68a; border:none; border-radius:6px; padding:3px 9px; font-size:0.7rem; font-weight:800; cursor:pointer;">Retry Failed</button>` : ''}
+          </div>
+          <div style="font-size:0.68rem; color:#94a3b8; margin-top:2px;">SHA-256: <code>${escHtml(String(h.snapshotHash || '').slice(0, 12))}</code> &bull; ${h.selectionsCount || 0} picks &bull; ${escHtml((h.publishedAt || '').slice(0, 16).replace('T', ' '))}</div>
+          ${drift.length ? `<div style="margin-top:4px; font-size:0.68rem; color:#fca5a5;">⚠️ Post-publish fixture status change: ${drift.map(a => escHtml(`${a.match} (${a.newStatus})`)).join(', ')}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function bindStudioEvents(renderOut, currentPage) {
+    if (!studioContainerRef) return;
+
+    // Select & input field bindings
+    studioContainerRef.querySelectorAll('[data-ms-field]').forEach(el => {
+      const field = el.getAttribute('data-ms-field');
+      const evtName = el.tagName === 'INPUT' && el.type === 'text' ? 'change' : 'change';
+      el.addEventListener(evtName, () => {
+        studioState[field] = el.value;
+        if (field === 'template') {
+          const tpl = MEDIA_STUDIO_TEMPLATES.find(t => t.id === el.value);
+          if (tpl) {
+            studioState.headline = tpl.defaultHeadline;
+            studioState.subtitle = tpl.defaultSubtitle;
+            studioState.horizon = tpl.defaultHorizon;
+          }
+          refreshStudioFeed(true);
+          return;
+        }
+        if (['source', 'kbSource', 'country', 'competition', 'market', 'horizon', 'timezone', 'search'].includes(field)) {
+          if (field === 'country') studioState.competition = 'all';
+          refreshStudioFeed(field === 'source' || field === 'competition' || field === 'country');
+          return;
+        }
+        paintStudio();
+      });
+    });
+
+    // Toggles
+    studioContainerRef.querySelectorAll('[data-ms-toggle]').forEach(el => {
+      const field = el.getAttribute('data-ms-toggle');
+      el.addEventListener('change', () => {
+        studioState[field] = Boolean(el.checked);
+        paintStudio();
+      });
+    });
+
+    // Channel checkboxes
+    studioContainerRef.querySelectorAll('[data-ms-channel]').forEach(el => {
+      const ch = el.getAttribute('data-ms-channel');
+      el.addEventListener('change', () => {
+        const set = new Set(studioState.selectedChannels);
+        if (el.checked) set.add(ch);
+        else set.delete(ch);
+        studioState.selectedChannels = Array.from(set);
+        paintStudio();
+      });
+    });
+
+    // Caption tab switching & editor
+    studioContainerRef.querySelectorAll('[data-ms-caption-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        studioState.activeCaptionChannel = btn.getAttribute('data-ms-caption-tab');
+        paintStudio();
+      });
+    });
+    const capEditor = studioContainerRef.querySelector('[data-ms-caption-editor]');
+    if (capEditor) {
+      capEditor.addEventListener('input', () => {
+        studioState.captions[studioState.activeCaptionChannel] = capEditor.value;
+      });
+    }
+
+    // Bottom tabs
+    studioContainerRef.querySelectorAll('[data-ms-bottom-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        studioState.activeBottomTab = btn.getAttribute('data-ms-bottom-tab');
+        paintStudio();
+      });
+    });
+
+    // Add candidate fixture
+    studioContainerRef.querySelectorAll('[data-ms-add-fixture]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const fid = btn.getAttribute('data-ms-add-fixture');
+        const pool = [
+          ...((studioState.feed && studioState.feed.upcomingCandidates) || []),
+          ...((studioState.feed && studioState.feed.liveCandidates) || [])
+        ];
+        const found = pool.find(c => c.fixtureId === fid);
+        if (found && !studioState.selections.some(s => s.fixtureId === fid)) {
+          const built = buildSelectionFromCandidate(found);
+          if (studioState.source === 'MANUAL') {
+            built.source = 'MANUAL';
+            built.sourceLabel = 'MANUAL SELECTION';
+            built.isManual = true;
+          }
+          studioState.selections.push(built);
+          studioState.captions = buildLocalCaptionsFallback();
+          paintStudio();
+        }
+      });
+    });
+
+    // Per-selection market override (explicitly flags pick as MANUAL!)
+    studioContainerRef.querySelectorAll('[data-ms-market-idx]').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const idx = parseInt(sel.getAttribute('data-ms-market-idx'), 10);
+        const item = studioState.selections[idx];
+        if (!item) return;
+        const m = (item.availableMarkets || []).find(x => x.marketId === sel.value);
+        if (m) {
+          item.marketId = m.marketId;
+          item.marketLabel = m.label;
+          item.marketShortLabel = m.shortLabel;
+          item.odds = m.odds;
+          item.oddsTimestamp = m.oddsTimestamp;
+          item.source = 'MANUAL';
+          item.sourceLabel = 'MANUAL SELECTION';
+          item.isManual = true;
+          studioState.captions = buildLocalCaptionsFallback();
+          paintStudio();
+        }
+      });
+    });
+
+    // Reorder & remove
+    studioContainerRef.querySelectorAll('[data-ms-move-up]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = parseInt(btn.getAttribute('data-ms-move-up'), 10);
+        if (i > 0) {
+          const tmp = studioState.selections[i - 1];
+          studioState.selections[i - 1] = studioState.selections[i];
+          studioState.selections[i] = tmp;
+          paintStudio();
+        }
+      });
+    });
+    studioContainerRef.querySelectorAll('[data-ms-move-down]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = parseInt(btn.getAttribute('data-ms-move-down'), 10);
+        if (i < studioState.selections.length - 1) {
+          const tmp = studioState.selections[i + 1];
+          studioState.selections[i + 1] = studioState.selections[i];
+          studioState.selections[i] = tmp;
+          paintStudio();
+        }
+      });
+    });
+    studioContainerRef.querySelectorAll('[data-ms-remove]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = parseInt(btn.getAttribute('data-ms-remove'), 10);
+        studioState.selections.splice(i, 1);
+        studioState.captions = buildLocalCaptionsFallback();
+        paintStudio();
+      });
+    });
+
+    // Primary action buttons
+    const onAct = (act, fn) => {
+      const btn = studioContainerRef.querySelector(`[data-ms-action="${act}"]`);
+      if (btn) btn.addEventListener('click', fn);
+    };
+
+    onAct('refresh-feed', () => refreshStudioFeed(false));
+    onAct('autofill-slate', () => { autoPopulateInitialSlate(); studioState.captions = buildLocalCaptionsFallback(); paintStudio(); });
+    onAct('clear-slate', () => { studioState.selections = []; paintStudio(); });
+    onAct('prev-page', () => { studioState.activePageIdx = Math.max(0, studioState.activePageIdx - 1); paintStudio(); });
+    onAct('next-page', () => { studioState.activePageIdx = Math.min(renderOut.pages.length - 1, studioState.activePageIdx + 1); paintStudio(); });
+    onAct('regen-captions', () => syncServerCaptions());
+    onAct('copy-caption', async () => {
+      try {
+        await navigator.clipboard.writeText(studioState.captions[studioState.activeCaptionChannel] || '');
+        studioState.notice = `Copied ${studioState.activeCaptionChannel.toUpperCase()} caption to clipboard.`;
+        paintStudio();
+      } catch (e) {}
+    });
+
+    onAct('download-svg', () => {
+      const filename = `deeppredictbet_${studioState.template}_slide${currentPage.pageNumber}.svg`;
+      triggerDownload(svgToUtf8DataUrl(currentPage.svg), filename);
+      studioState.notice = `Downloaded ${filename} (${currentPage.width}×${currentPage.height}).`;
+      paintStudio();
+    });
+
+    onAct('download-png', async () => {
+      try {
+        const pngDataUrl = await exportSvgToPngDataUrl(currentPage.svg, currentPage.width, currentPage.height);
+        const filename = `deeppredictbet_${studioState.template}_slide${currentPage.pageNumber}.png`;
+        triggerDownload(pngDataUrl, filename);
+        studioState.notice = `Downloaded ${filename} (${currentPage.width}×${currentPage.height}px PNG).`;
+      } catch (err) {
+        studioState.error = `PNG export failed: ${err.message}`;
+      }
+      paintStudio();
+    });
+
+    onAct('save-draft', async () => {
+      try {
+        const res = await fetch('/api/admin/media-studio', {
+          method: 'POST',
+          headers: getAdminHeaders(),
+          body: JSON.stringify({
+            action: 'SAVE_DRAFT',
+            template: studioState.template,
+            headline: studioState.headline,
+            subtitle: studioState.subtitle,
+            timezone: studioState.timezone,
+            dimensions: studioState.dimensions,
+            themeId: studioState.themeId,
+            showOdds: studioState.showOdds,
+            showProbability: studioState.showProbability,
+            showTotalOdds: studioState.showTotalOdds,
+            selections: studioState.selections,
+            captions: studioState.captions,
+            channels: studioState.selectedChannels
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Failed to save draft');
+        studioState.drafts = data.drafts || studioState.drafts;
+        studioState.notice = 'Draft saved securely to Cloudflare KV.';
+        studioState.error = null;
+      } catch (err) {
+        studioState.error = err.message;
+      }
+      paintStudio();
+    });
+
+    onAct('publish-now', async () => {
+      try {
+        let pngDataUrl = '';
+        try { pngDataUrl = await exportSvgToPngDataUrl(currentPage.svg, currentPage.width, currentPage.height); } catch (e) { pngDataUrl = svgToUtf8DataUrl(currentPage.svg); }
+        const res = await fetch('/api/admin/media-studio', {
+          method: 'POST',
+          headers: getAdminHeaders(),
+          body: JSON.stringify({
+            action: 'PUBLISH_NOW',
+            template: studioState.template,
+            headline: studioState.headline,
+            subtitle: studioState.subtitle,
+            timezone: studioState.timezone,
+            dimensions: studioState.dimensions,
+            selections: studioState.selections,
+            captions: studioState.captions,
+            channels: studioState.selectedChannels,
+            telegramTarget: studioState.telegramTarget,
+            showOdds: studioState.showOdds,
+            showTotalOdds: studioState.showTotalOdds,
+            graphicDataUrl: pngDataUrl
+          })
+        });
+        const data = await res.json();
+        if (data.record) studioState.history.unshift(data.record);
+        if (!res.ok && !data.record) throw new Error(data.error || `HTTP ${res.status}`);
+        studioState.notice = data.success
+          ? `Published verified graphic! Immutable Snapshot: ${String(data.record?.snapshotHash || '').slice(0, 12)}`
+          : (data.error || `Publication status: ${data.record?.overallStatus || 'MANUAL_REQUIRED'}`);
+        studioState.error = null;
+        studioState.activeBottomTab = 'history';
+      } catch (err) {
+        studioState.error = err.message;
+      }
+      paintStudio();
+    });
+
+    onAct('schedule-pub', async () => {
+      if (!studioState.scheduledAt) {
+        studioState.error = 'Choose a future date and time before scheduling.';
+        paintStudio();
+        return;
+      }
+      try {
+        let pngDataUrl = '';
+        try { pngDataUrl = await exportSvgToPngDataUrl(currentPage.svg, currentPage.width, currentPage.height); } catch (e) { pngDataUrl = svgToUtf8DataUrl(currentPage.svg); }
+        const res = await fetch('/api/admin/media-studio', {
+          method: 'POST',
+          headers: getAdminHeaders(),
+          body: JSON.stringify({
+            action: 'SCHEDULE',
+            scheduledAt: new Date(studioState.scheduledAt).toISOString(),
+            template: studioState.template,
+            headline: studioState.headline,
+            subtitle: studioState.subtitle,
+            timezone: studioState.timezone,
+            dimensions: studioState.dimensions,
+            selections: studioState.selections,
+            captions: studioState.captions,
+            channels: studioState.selectedChannels,
+            graphicDataUrl: pngDataUrl
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Failed to schedule publication');
+        studioState.schedule = data.schedule || studioState.schedule;
+        studioState.notice = `Scheduled publication for ${studioState.scheduledAt}.`;
+        studioState.error = null;
+        studioState.activeBottomTab = 'schedule';
+      } catch (err) {
+        studioState.error = err.message;
+      }
+      paintStudio();
+    });
+
+    // Draft load/delete, job cancel, retry failed
+    studioContainerRef.querySelectorAll('[data-ms-load-draft]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const d = studioState.drafts.find(x => x.draftId === btn.getAttribute('data-ms-load-draft'));
+        if (!d) return;
+        Object.assign(studioState, {
+          template: d.template || studioState.template,
+          headline: d.headline || studioState.headline,
+          subtitle: d.subtitle || '',
+          timezone: d.timezone || 'WAT',
+          dimensions: d.dimensions || '1080x1350',
+          themeId: d.themeId || 'auto',
+          showOdds: d.showOdds !== false,
+          showProbability: Boolean(d.showProbability),
+          showTotalOdds: d.showTotalOdds !== false,
+          selections: Array.isArray(d.selections) ? d.selections : [],
+          captions: d.captions || studioState.captions,
+          selectedChannels: Array.isArray(d.channels) ? d.channels : ['telegram'],
+          notice: `Loaded draft "${d.headline}".`
+        });
+        paintStudio();
+      });
+    });
+
+    studioContainerRef.querySelectorAll('[data-ms-delete-draft]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const draftId = btn.getAttribute('data-ms-delete-draft');
+        const res = await fetch('/api/admin/media-studio', {
+          method: 'POST',
+          headers: getAdminHeaders(),
+          body: JSON.stringify({ action: 'DELETE_DRAFT', draftId })
+        });
+        const data = await res.json();
+        if (data.success) studioState.drafts = data.drafts || [];
+        paintStudio();
+      });
+    });
+
+    studioContainerRef.querySelectorAll('[data-ms-cancel-job]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const jobId = btn.getAttribute('data-ms-cancel-job');
+        const res = await fetch('/api/admin/media-studio', {
+          method: 'POST',
+          headers: getAdminHeaders(),
+          body: JSON.stringify({ action: 'CANCEL_SCHEDULED', jobId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          studioState.schedule = data.schedule || [];
+          studioState.notice = 'Scheduled publication cancelled.';
+        }
+        paintStudio();
+      });
+    });
+
+    studioContainerRef.querySelectorAll('[data-ms-retry-log]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const logId = btn.getAttribute('data-ms-retry-log');
+        const res = await fetch('/api/admin/media-studio', {
+          method: 'POST',
+          headers: getAdminHeaders(),
+          body: JSON.stringify({ action: 'RETRY_FAILED', logId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          studioState.notice = `Retried failed channel(s): ${(data.retriedChannels || []).join(', ')}.`;
+          refreshStudioFeed(false);
+        } else {
+          studioState.error = data.error || 'Retry failed.';
+          paintStudio();
+        }
+      });
+    });
+  }
+
+  function renderSelectionsMediaStudio(container, options = {}) {
+    if (!container) return;
+    studioContainerRef = container;
+    if (options.initialFeed) {
+      studioState.feed = options.initialFeed;
+      studioState.capabilityMatrix = options.initialFeed.capabilityMatrix || {};
+      studioState.drafts = options.initialFeed.drafts || [];
+      studioState.schedule = options.initialFeed.schedule || [];
+      studioState.history = options.initialFeed.history || [];
+      autoPopulateInitialSlate();
+      studioState.captions = buildLocalCaptionsFallback();
+      paintStudio();
+      return;
+    }
+    paintStudio();
+    refreshStudioFeed(true);
+  }
+
+  // Export cleanly on window / module
+  const api = {
+    MEDIA_STUDIO_TEMPLATES,
+    EXPORT_DIMENSIONS,
+    TIMEZONE_OPTIONS,
+    computeDailyCombinedOddsClient,
+    renderStudioGraphicPages,
+    exportSvgToPngDataUrl,
+    svgToUtf8DataUrl,
+    renderSelectionsMediaStudio,
+    getState: () => ({ ...studioState })
+  };
+
+  root.SelectionsMediaStudioEngine = api;
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
