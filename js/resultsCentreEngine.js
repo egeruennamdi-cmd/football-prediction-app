@@ -148,7 +148,7 @@
     square_1_1:          { id: 'square_1_1',          label: 'Square 1:1 (1080×1080)',          width: 1080, height: 1080, category: 'square',    platforms: 'Instagram, Facebook, X, Telegram' },
     landscape_16_9:      { id: 'landscape_16_9',      label: 'Landscape 16:9 (1600×900)',       width: 1600, height: 900,  category: 'landscape', platforms: 'Website Banner, X, Facebook Cover' },
     landscape_1920_1080: { id: 'landscape_1920_1080', label: 'Landscape HD (1920×1080)',        width: 1920, height: 1080, category: 'landscape', platforms: 'HD Website Banner, X, YouTube' },
-    long_format:         { id: 'long_format',         label: 'Long-Format Vertical (1080×Auto)', width: 1080, height: 1800, category: 'portrait',  platforms: 'Full Matchday Tall Infographic' }
+    long_format:         { id: 'long_format',         label: 'Long-Format Auto Height (1080 × Auto) — Full Slate', width: 1080, height: null, dynamicHeight: true, category: 'portrait', platforms: 'Full Matchday Slate Infographic (Auto-Expanding Height)' }
   };
 
   const TIMEZONE_OPTIONS = [
@@ -1286,7 +1286,7 @@
       return root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages({
         mode: 'RESULTS',
         template: rawTpl,
-        orientation: config.orientation || 'portrait_4_5',
+        orientation: config.orientation === '1080xAuto' ? 'long_format' : (config.orientation || 'portrait_4_5'),
         themeOverride,
         timezone: config.timezone || 'UTC',
         date: config.date || getRelativeIsoDate(0),
@@ -1319,12 +1319,13 @@
       return pages[idx] || pages[0];
     }
     const templateId = GRAPHIC_TEMPLATES[config.template] ? config.template : 'multi_competition_daily';
-    const dimKey = EXPORT_DIMENSIONS[config.orientation]
-      ? config.orientation
+    const rawOrientation = config.orientation === '1080xAuto' ? 'long_format' : config.orientation;
+    const dimKey = EXPORT_DIMENSIONS[rawOrientation]
+      ? rawOrientation
       : (GRAPHIC_TEMPLATES[templateId].defaultOrientation || 'portrait_4_5');
     const dim = EXPORT_DIMENSIONS[dimKey];
+    const isAutoHeight = Boolean(dim.dynamicHeight || dim.height == null);
     const W = dim.width;
-    const H = dim.height;
 
     // Strictly ensure only verified completed matches enter the graphic
     const rawMatches = Array.isArray(config.matches) ? config.matches : [];
@@ -1360,7 +1361,7 @@
     ).trim().toUpperCase();
 
     const crestMap = config.inlineCrestMap || {};
-    const isLandscape = W > H;
+    const isLandscape = !isAutoHeight && (W > (dim.height || 0));
     const padX = Math.round(W * 0.048);
 
     // Compute truthful matchday stats purely from the verified matches inside this graphic
@@ -1369,6 +1370,32 @@
     const homeWins = completedMatches.filter(m => Number(m.homeScore) > Number(m.awayScore)).length;
     const draws = completedMatches.filter(m => Number(m.homeScore) === Number(m.awayScore)).length;
     const awayWins = completedMatches.filter(m => Number(m.homeScore) < Number(m.awayScore)).length;
+
+    // Pre-compute vertical chrome & exact Full-Slate auto-expanding height (ZERO arbitrary cap / ZERO truncation!)
+    const headerTop = templateId === 'vertical_social' ? 68 : 42;
+    const titleY = headerTop + 104;
+    const baseContentTopY = titleY + 66 + (templateId === 'matchday_summary' && totalMatches > 0 ? 94 : 0);
+    let totalOverflowCount = 0;
+    const footerHeight = templateId === 'vertical_social' ? 110 : 84;
+
+    const fullSlateHeaderH = templateId === 'single_league' ? 54 : 44;
+    const fullSlateRowH = templateId === 'single_league' ? 72 : 64;
+    const fullSlateCompGap = 16;
+
+    let H = dim.height || 1350;
+    if (isAutoHeight) {
+      if (completedMatches.length === 0) {
+        H = Math.max(960, baseContentTopY + 300 + footerHeight);
+      } else if (templateId === 'single_match_card') {
+        H = Math.max(1080, baseContentTopY + 24 + 540 + 36 + footerHeight);
+      } else {
+        let neededContentH = 0;
+        for (const g of groups) {
+          neededContentH += fullSlateHeaderH + 8 + (g.matches.length * fullSlateRowH) + (fullSlateCompGap - 4);
+        }
+        H = Math.max(960, baseContentTopY + neededContentH + 28 + footerHeight);
+      }
+    }
 
     // Shared Premium DeepPredictBet Dark Background + Royal Green/Blue/Red Subtle Neon Glows
     let svgBody = `
@@ -1413,7 +1440,6 @@
     `;
 
     // Brand Header Bar (Master DeepPredictBet Identity — Zero Third-Party Watermarks)
-    const headerTop = templateId === 'vertical_social' ? 68 : 42;
     const brandApi = root.DeepPredictTemplateBrand || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictTemplateBrand : null);
     svgBody += brandApi && typeof brandApi.renderHeaderBrandLockupSvg === 'function'
       ? brandApi.renderHeaderBrandLockupSvg(padX, headerTop, {
@@ -1434,7 +1460,6 @@
     `;
 
     // Headline + Subtitle Block
-    const titleY = headerTop + 104;
     const headlineSize = isLandscape ? 42 : (headline.length > 28 ? 38 : 48);
     svgBody += `
       <text x="${W / 2}" y="${titleY}" text-anchor="middle" fill="#ffffff" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="${headlineSize}" font-weight="900" letter-spacing="1.8">${escapeXml(headline)}</text>
@@ -1443,7 +1468,6 @@
     `;
 
     let contentTopY = titleY + 66;
-    const footerHeight = templateId === 'vertical_social' ? 110 : 84;
     const contentBottomY = H - footerHeight - 20;
 
     // Optional Matchday Summary KPI Bar (for matchday_summary template)
@@ -1574,14 +1598,16 @@
         renderColumn(leftGroups, padX);
         renderColumn(rightGroups, padX + colW + colGap);
       } else {
-        // Single-column high-impact sports-media layout (Portrait 4:5, Vertical 9:16, Square 1:1)
+        // Single-column high-impact sports-media layout (Portrait 4:5, Vertical 9:16, Square 1:1 & Full-Slate Auto Height)
         const boardW = W - padX * 2;
         const totalRows = groups.reduce((sum, g) => sum + g.matches.length, 0);
         const totalHeaders = groups.length;
-        const headerH = templateId === 'single_league' ? 54 : 44;
-        const compGap = 16;
+        const headerH = isAutoHeight ? fullSlateHeaderH : (templateId === 'single_league' ? 54 : 44);
+        const compGap = isAutoHeight ? fullSlateCompGap : 16;
         const maxRowH = Math.floor((availableH - totalHeaders * (headerH + compGap)) / Math.max(1, totalRows));
-        const rowH = Math.max(46, Math.min(templateId === 'single_league' ? 76 : 68, maxRowH));
+        const rowH = isAutoHeight
+          ? fullSlateRowH
+          : Math.max(46, Math.min(templateId === 'single_league' ? 76 : 68, maxRowH));
         const badgeR = Math.max(14, Math.min(20, Math.floor(rowH * 0.30)));
         const teamFontSize = Math.max(16, Math.min(23, Math.floor(rowH * 0.34)));
         const scoreFontSize = Math.max(20, Math.min(28, Math.floor(rowH * 0.42)));
@@ -1590,7 +1616,7 @@
         let overflowCount = 0;
 
         for (const g of groups) {
-          if (curY + headerH + rowH > contentBottomY) {
+          if (!isAutoHeight && curY + headerH + rowH > contentBottomY) {
             overflowCount += g.matches.length;
             continue;
           }
@@ -1611,7 +1637,7 @@
           curY += headerH + 8;
 
           for (const m of g.matches) {
-            if (curY + rowH > contentBottomY) {
+            if (!isAutoHeight && curY + rowH > contentBottomY) {
               overflowCount++;
               continue;
             }
@@ -1642,6 +1668,7 @@
           curY += compGap - 4;
         }
 
+        totalOverflowCount = overflowCount;
         if (overflowCount > 0) {
           svgBody += `
             <text x="${W / 2}" y="${contentBottomY - 4}" text-anchor="middle" fill="#94a3b8" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="700">+ ${overflowCount} more verified result${overflowCount === 1 ? '' : 's'} at deeppredictbet.com/results</text>
@@ -1675,6 +1702,8 @@
       svg,
       width: W,
       height: H,
+      autoHeight: isAutoHeight,
+      overflowCount: totalOverflowCount,
       template: templateId,
       orientation: dimKey,
       headline,

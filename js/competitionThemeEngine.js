@@ -537,7 +537,7 @@
     vertical_9_16:       { id: 'vertical_9_16',       label: 'Vertical 9:16 (1080×1920)',       width: 1080, height: 1920, dynamicHeight: false },
     landscape_16_9:      { id: 'landscape_16_9',      label: 'Landscape 16:9 (1600×900)',       width: 1600, height: 900,  dynamicHeight: false },
     landscape_1920_1080: { id: 'landscape_1920_1080', label: 'Landscape HD (1920×1080)',        width: 1920, height: 1080, dynamicHeight: false },
-    long_format:         { id: 'long_format',         label: 'Long-Format Vertical (1080×Auto)', width: 1080, height: 1800, dynamicHeight: true }
+    long_format:         { id: 'long_format',         label: 'Long-Format Auto Height (1080 × Auto) — Full Slate', width: 1080, height: 1800, dynamicHeight: true }
   };
 
   const TIMEZONE_SHORT = {
@@ -1199,15 +1199,15 @@
       const boardW = W - padX * 2;
       const cardW = cols === 2 ? (boardW - colGap) / 2 : boardW;
 
-      // Dynamic height for Long-Format mode (Section F)
+      // Dynamic height for Long-Format Full Slate mode (exact content-driven height, zero truncation!)
       let H = baseDim.height;
       if (baseDim.dynamicHeight) {
         let neededBody = 24;
         for (const sl of pageSlots) {
           const rowsInSlot = Math.ceil(sl.items.length / cols);
-          neededBody += spec.slotHeaderH + rowsInSlot * spec.rowH + 16;
+          neededBody += spec.slotHeaderH + rowsInSlot * spec.rowH + 20;
         }
-        H = Math.max(1350, spec.headerChrome + neededBody + spec.footerChrome + 20);
+        H = Math.max(1350, spec.headerChrome + neededBody + spec.footerChrome + 24);
       }
 
       const pageItemCount = pageSlots.reduce((sum, s) => sum + s.items.length, 0);
