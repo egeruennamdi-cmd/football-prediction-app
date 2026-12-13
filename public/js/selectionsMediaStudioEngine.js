@@ -336,6 +336,99 @@
     }
   }
 
+  function formatCompactDate(isoDate) {
+    const p = String(isoDate || '').split('-').map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return String(isoDate || 'TBD');
+    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2], 12, 0, 0));
+    try {
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'UTC',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      }).format(d).toUpperCase();
+    } catch (e) {
+      return isoDate;
+    }
+  }
+
+  function formatWeekdayFullUpper(isoDate) {
+    const p = String(isoDate || '').split('-').map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return 'MATCHDAY';
+    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2], 12, 0, 0));
+    const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+    return days[d.getUTCDay()] || 'MATCHDAY';
+  }
+
+  function formatDateSpanPretty(dateIsos = []) {
+    const valid = Array.from(new Set(
+      (Array.isArray(dateIsos) ? dateIsos : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')))
+    )).sort();
+    if (valid.length === 0) return '';
+    if (valid.length === 1) return formatPrettyDate(valid[0]);
+    return `${formatPrettyDate(valid[0])} – ${formatPrettyDate(valid[valid.length - 1])}`;
+  }
+
+  function formatLiveStatusBadge(item) {
+    const clock = String(item && item.clock || '').trim();
+    const st = String(item && (item.statusShort || item.displayStatus) || '').trim().toUpperCase();
+    if (clock && st && st !== 'LIVE' && !clock.toUpperCase().includes(st)) {
+      return `${clock} · ${st}`;
+    }
+    if (clock) return `${clock} · LIVE`;
+    if (st === 'HT') return 'HT · HALF-TIME';
+    if (st === '1H' || st === '2H' || st === 'ET' || st === 'PEN') return `${st} · LIVE`;
+    return st || 'LIVE';
+  }
+
+  function resolveGroupedDateHeading(templateId, dIso, ctx = {}) {
+    const pretty = formatPrettyDate(dIso);
+    const {
+      anchorTodayIso = '',
+      anchorTomorrowIso = '',
+      anchorNextTomorrowIso = '',
+      uniqueComps = [],
+      uniqueCountries = []
+    } = ctx;
+
+    if (templateId === 'three_day_selections') {
+      if (dIso === anchorTodayIso) return `TODAY'S MATCHES — ${pretty}`;
+      if (dIso === anchorTomorrowIso) return `TOMORROW'S MATCHES — ${pretty}`;
+      if (dIso === anchorNextTomorrowIso) return `NEXT TOMORROW'S MATCHES — ${pretty}`;
+      return `MATCHDAY — ${pretty}`;
+    }
+    if (templateId === 'two_day_selections') {
+      if (dIso === anchorTodayIso) return `TODAY'S MATCHES — ${pretty}`;
+      if (dIso === anchorTomorrowIso) return `TOMORROW'S MATCHES — ${pretty}`;
+      return `MATCHDAY — ${pretty}`;
+    }
+    if (templateId === 'today_selections') {
+      return dIso === anchorTodayIso ? `TODAY'S MATCHES — ${pretty}` : `MATCHDAY — ${pretty}`;
+    }
+    if (templateId === 'tomorrow_selections') {
+      return dIso === anchorTomorrowIso ? `TOMORROW'S MATCHES — ${pretty}` : `MATCHDAY — ${pretty}`;
+    }
+    if (templateId === 'weekend_selections') {
+      return `${formatWeekdayFullUpper(dIso)} MATCHDAY — ${pretty}`;
+    }
+    if (templateId === 'league_selections') {
+      return uniqueComps.length === 1
+        ? `${uniqueComps[0].toUpperCase()} — ${pretty}`
+        : `LEAGUE MATCHDAY — ${pretty}`;
+    }
+    if (templateId === 'country_selections') {
+      return uniqueCountries.length === 1
+        ? `${uniqueCountries[0].toUpperCase()} — ${pretty}`
+        : `COUNTRY MATCHDAY — ${pretty}`;
+    }
+    if (templateId === 'competition_matchday') {
+      return uniqueComps.length === 1
+        ? `${uniqueComps[0].toUpperCase()} MATCHDAY — ${pretty}`
+        : `COMPETITION MATCHDAY — ${pretty}`;
+    }
+    return `MATCHDAY — ${pretty}`;
+  }
+
   /**
    * Mathematically exact per-day decimal odds multiplication (Section 5)
    */
@@ -792,14 +885,15 @@
 
     let svg = `
       <!-- Day Block Container -->
+      <g data-date-section="true" data-date-iso="${escXml(dateIso || '')}">
       <rect x="${padX}" y="${startY}" width="${boxW}" height="${blockH}" rx="18" fill="rgba(10,18,36,0.92)" stroke="${accentHex}" stroke-opacity="0.48" stroke-width="1.6" />
       <!-- Day Header Strip -->
       <path d="M ${padX + 18} ${startY} L ${padX + boxW - 18} ${startY} Q ${padX + boxW} ${startY} ${padX + boxW} ${startY + 18} L ${padX + boxW} ${startY + headerH} L ${padX} ${startY + headerH} L ${padX} ${startY + 18} Q ${padX} ${startY} ${padX + 18} ${startY} Z" fill="${accentHex}" fill-opacity="0.22" />
       <rect x="${padX}" y="${startY + headerH - 2}" width="${boxW}" height="2" fill="${accentHex}" fill-opacity="0.55" />
 
-      <text x="${padX + 24}" y="${startY + 31}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="19.5" letter-spacing="1.1">${escXml(title)}</text>
-      <rect x="${padX + boxW - 255}" y="${startY + 9}" width="235" height="28" rx="14" fill="rgba(2,6,23,0.78)" stroke="${accentHex}" stroke-width="1.1" />
-      <text x="${padX + boxW - 137}" y="${startY + 28}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${escXml(formatPrettyDate(dateIso))}</text>
+      <text x="${padX + 24}" y="${startY + 31}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${isWide ? 19.5 : 18}" letter-spacing="0.9" data-date-heading="true">${escXml(truncate(title, isWide ? 66 : 48))}</text>
+      <rect x="${padX + boxW - 245}" y="${startY + 9}" width="225" height="28" rx="14" fill="rgba(2,6,23,0.78)" stroke="${accentHex}" stroke-width="1.1" />
+      <text x="${padX + boxW - 132}" y="${startY + 28}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${escXml(formatPrettyDate(dateIso))}</text>
     `;
 
     let curY = startY + headerH + 6;
@@ -883,11 +977,44 @@
       `;
     }
 
+    svg += `</g>`;
     return { svg, height: blockH };
   }
 
   /**
-   * Renders Graphic Template B — TIMED FOOTBALL SELECTIONS (and League / Country / Market / Fixtures-Only / Live)
+   * Renders a Weekend-Reference Prominent Matchday Date Heading Bar for table-based templates
+   * (Timed Selections, Upcoming Fixtures Without Predictions, Live Match Updates).
+   */
+  function renderMatchdayDateBarSvg(W, startY, {
+    title,
+    dateBadgeText,
+    accentHex = '#10b981',
+    dateIso = ''
+  }) {
+    const isWide = W >= 1600;
+    const padX = isWide ? 64 : 44;
+    const boxW = W - padX * 2;
+    const barH = 44;
+    const pillW = Math.min(300, Math.max(215, String(dateBadgeText || '').length * 8.6 + 28));
+    const titleStr = String(title || '');
+    const titleFontSize = isWide ? 18.5 : (titleStr.length > 46 ? 14.5 : 16.5);
+    return {
+      height: barH,
+      svg: `
+        <g data-date-section="true" data-date-iso="${escXml(dateIso || '')}">
+          <rect x="${padX}" y="${startY}" width="${boxW}" height="${barH}" rx="12" fill="${accentHex}" fill-opacity="0.20" stroke="${accentHex}" stroke-opacity="0.58" stroke-width="1.4" />
+          <rect x="${padX}" y="${startY}" width="6" height="${barH}" rx="3" fill="${accentHex}" />
+          <text x="${padX + 20}" y="${startY + 28}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${titleFontSize}" letter-spacing="0.6" data-date-heading="true">${escXml(truncate(titleStr, isWide ? 78 : 62))}</text>
+          <rect x="${padX + boxW - pillW - 14}" y="${startY + 8}" width="${pillW}" height="28" rx="14" fill="rgba(2,6,23,0.82)" stroke="${accentHex}" stroke-width="1.1" />
+          <text x="${padX + boxW - (pillW / 2) - 14}" y="${startY + 27}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12">${escXml(dateBadgeText)}</text>
+        </g>
+      `
+    };
+  }
+
+  /**
+   * Renders Graphic Template B — TIMED FOOTBALL SELECTIONS, UPCOMING FIXTURES ONLY & LIVE MATCH UPDATES
+   * with prominent universal matchday date header bar + full formatted date & kickoff/live status in every row.
    */
   function renderTimedTableSvg(W, startY, theme, {
     items,
@@ -896,7 +1023,8 @@
     showOdds,
     showProbability,
     showTotalOdds,
-    inlineCrestMap = {}
+    inlineCrestMap = {},
+    anchorTodayIso = ''
   }) {
     const isWide = W >= 1600;
     const padX = isWide ? 64 : 44;
@@ -904,11 +1032,34 @@
     const isFixturesOnly = templateId === 'upcoming_fixtures_only';
     const isLive = templateId === 'live_match_updates';
 
-    // Column layout
-    const colTimeW = isWide ? 148 : 112;
-    const colCompW = isWide ? 245 : 172;
+    // Prominent Dynamic Date Heading Bar matching Weekend Football Selections reference
+    const itemDates = Array.from(new Set(items.map(i => i.dateIso).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))))).sort();
+    const effectiveDates = itemDates.length > 0 ? itemDates : (anchorTodayIso ? [anchorTodayIso] : []);
+    const dateSpanLabel = formatDateSpanPretty(effectiveDates) || formatPrettyDate(anchorTodayIso);
+    const barAccent = isLive ? '#ef4444' : (isFixturesOnly ? '#2563eb' : '#10b981');
+    const barTitle = isLive
+      ? `LIVE MATCHDAY — ${dateSpanLabel}`
+      : (isFixturesOnly
+        ? `UPCOMING FIXTURES — ${dateSpanLabel}`
+        : (effectiveDates.length > 1 ? `TIMED MATCHDAYS — ${dateSpanLabel}` : `MATCHDAY — ${dateSpanLabel}`));
+    const barBadge = effectiveDates.length === 1
+      ? formatPrettyDate(effectiveDates[0])
+      : `${effectiveDates.length} MATCHDAYS · ${timezoneShort}`;
+
+    const dateBar = renderMatchdayDateBarSvg(W, startY, {
+      title: barTitle,
+      dateBadgeText: barBadge,
+      accentHex: barAccent,
+      dateIso: effectiveDates[0] || anchorTodayIso || ''
+    });
+
+    const tableTopY = startY + dateBar.height + 10;
+
+    // Column layout (generous Kickoff/Date & Live Status width so full DD MMM YYYY fits crisply)
+    const colTimeW = isLive ? (isWide ? 174 : 138) : (isWide ? 162 : 126);
+    const colCompW = isWide ? 240 : 166;
     const colOddsW = (!isFixturesOnly && !isLive && showOdds) ? (isWide ? 132 : 104) : 0;
-    const colTipW = isFixturesOnly ? 0 : (isLive ? (isWide ? 210 : 165) : (isWide ? 310 : 215));
+    const colTipW = isFixturesOnly ? 0 : (isLive ? (isWide ? 210 : 162) : (isWide ? 306 : 208));
     const colFixW = boxW - colTimeW - colCompW - colTipW - colOddsW;
 
     const xTime = padX;
@@ -920,17 +1071,17 @@
     const headerH = 44;
     const rowH = 72;
 
-    let svg = `
+    let svg = dateBar.svg + `
       <!-- Table Column Header Bar -->
-      <rect x="${padX}" y="${startY}" width="${boxW}" height="${headerH}" rx="12" fill="${theme.primary}" fill-opacity="0.22" stroke="${theme.primary}" stroke-opacity="0.55" stroke-width="1.4" />
-      <text x="${xTime + 18}" y="${startY + 28}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">${isLive ? 'STATUS' : 'KICKOFF'}</text>
-      <text x="${xComp + 14}" y="${startY + 28}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">COMPETITION</text>
-      <text x="${xFix + colFixW / 2}" y="${startY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">MATCH FIXTURE (HOME vs AWAY)</text>
-      ${!isFixturesOnly ? `<text x="${xTip + colTipW / 2}" y="${startY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">${isLive ? 'LIVE SCORE' : 'RECOMMENDED TIP'}</text>` : ''}
-      ${colOddsW > 0 ? `<text x="${xOdds + colOddsW / 2}" y="${startY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="13" letter-spacing="1">ODDS</text>` : ''}
+      <rect x="${padX}" y="${tableTopY}" width="${boxW}" height="${headerH}" rx="12" fill="${theme.primary}" fill-opacity="0.22" stroke="${theme.primary}" stroke-opacity="0.55" stroke-width="1.4" />
+      <text x="${xTime + 16}" y="${tableTopY + 28}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="12.5" letter-spacing="0.9">${isLive ? 'STATUS / DATE' : 'DATE &amp; KICKOFF'}</text>
+      <text x="${xComp + 14}" y="${tableTopY + 28}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="12.5" letter-spacing="0.9">COMPETITION</text>
+      <text x="${xFix + colFixW / 2}" y="${tableTopY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="12.5" letter-spacing="0.9">MATCH FIXTURE (HOME vs AWAY)</text>
+      ${!isFixturesOnly ? `<text x="${xTip + colTipW / 2}" y="${tableTopY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="12.5" letter-spacing="0.9">${isLive ? 'LIVE SCORE' : 'RECOMMENDED TIP'}</text>` : ''}
+      ${colOddsW > 0 ? `<text x="${xOdds + colOddsW / 2}" y="${tableTopY + 28}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="12.5" letter-spacing="0.9">ODDS</text>` : ''}
     `;
 
-    let curY = startY + headerH + 10;
+    let curY = tableTopY + headerH + 10;
 
     if (items.length === 0) {
       svg += `
@@ -947,16 +1098,18 @@
       const cCol = COUNTRY_ACCENT_COLORS[cCode] || theme.primary;
       const fixCenterX = xFix + colFixW / 2;
       const maxChars = isWide ? 22 : (isFixturesOnly ? 19 : 13);
+      const rowCompactDate = formatCompactDate(item.dateIso || anchorTodayIso);
+      const liveBadgeText = isLive ? formatLiveStatusBadge(item) : '';
 
       svg += `
-        <g>
+        <g data-fixture-date="${escXml(item.dateIso || '')}">
           <rect x="${padX}" y="${curY}" width="${boxW}" height="${rowH - 6}" rx="12" fill="${bg}" stroke="rgba(148,163,184,0.18)" stroke-width="1" />
           <rect x="${padX}" y="${curY}" width="5" height="${rowH - 6}" rx="3" fill="${isLive ? '#ef4444' : theme.primary}" />
 
-          <!-- Kickoff Time / Live Clock -->
-          <rect x="${xTime + 14}" y="${curY + 12}" width="${colTimeW - 24}" height="42" rx="9" fill="${isLive ? 'rgba(239,68,68,0.20)' : 'rgba(59,130,246,0.16)'}" stroke="${isLive ? '#ef4444' : '#3b82f6'}" stroke-opacity="0.55" stroke-width="1" />
-          <text x="${xTime + colTimeW / 2 + 2}" y="${curY + 32}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="16">${escXml(isLive ? (item.clock || item.statusShort || 'LIVE') : (item.timeLabel || 'TBD'))}</text>
-          <text x="${xTime + colTimeW / 2 + 2}" y="${curY + 48}" text-anchor="middle" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="10">${escXml(isLive ? 'IN-PLAY' : (item.dateIso ? item.dateIso.slice(5) : timezoneShort))}</text>
+          <!-- Kickoff Time + Actual Fixture Date / Live Status + Actual Match Date -->
+          <rect x="${xTime + 12}" y="${curY + 11}" width="${colTimeW - 20}" height="44" rx="9" fill="${isLive ? 'rgba(239,68,68,0.20)' : 'rgba(59,130,246,0.16)'}" stroke="${isLive ? '#ef4444' : '#3b82f6'}" stroke-opacity="0.55" stroke-width="1" />
+          <text x="${xTime + colTimeW / 2 + 2}" y="${curY + 31}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${isLive ? 13.5 : 15.5}">${escXml(isLive ? truncate(liveBadgeText, 14) : (item.timeLabel || 'TBD'))}</text>
+          <text x="${xTime + colTimeW / 2 + 2}" y="${curY + 47}" text-anchor="middle" fill="${isLive ? '#fca5a5' : '#93c5fd'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="10">${escXml(rowCompactDate)}</text>
 
           <!-- Competition -->
           <rect x="${xComp + 10}" y="${curY + 12}" width="38" height="20" rx="5" fill="${cCol}" fill-opacity="0.25" stroke="${cCol}" stroke-width="1" />
@@ -1027,19 +1180,35 @@
     const inlineCrestMap = (config.inlineCrestMap && typeof config.inlineCrestMap === 'object') ? config.inlineCrestMap : {};
 
     const rawSelections = Array.isArray(config.selections) ? config.selections : [];
-    // Normalize kickoff times into chosen timezone consistently
+    // Strictly derive calendar date & kickoff time from actual fixture kickoffAt in display timezone
+    // (correctly crosses midnight boundaries and reflects rescheduled/postponed kickoff dates!).
     const selections = rawSelections.map(s => {
       const ko = formatKoClient(s.kickoffAt, tz.code);
+      const resolvedDateIso = ko.dateIso || (s.dateIso && /^\d{4}-\d{2}-\d{2}$/.test(String(s.dateIso)) ? String(s.dateIso) : '');
+      const resolvedTime = ko.timeLabel && ko.timeLabel !== 'TBD' ? ko.timeLabel : (s.timeLabel || 'TBD');
       return {
         ...s,
-        dateIso: s.dateIso || ko.dateIso,
-        dateLabel: ko.dateLabel,
-        timeLabel: ko.timeLabel,
+        dateIso: resolvedDateIso,
+        dateLabel: resolvedDateIso ? formatPrettyDate(resolvedDateIso) : (ko.dateLabel || 'TBD'),
+        timeLabel: resolvedTime,
         timezoneCode: tz.code
       };
     });
 
     const theme = resolveGraphicTheme(selections, config.themeId || 'auto');
+
+    // Dynamic anchor dates calculated from configured display timezone (never hardcoded!)
+    const anchorTodayIso = (config.baseDate && /^\d{4}-\d{2}-\d{2}$/.test(config.baseDate))
+      ? config.baseDate
+      : (config.todayIso && /^\d{4}-\d{2}-\d{2}$/.test(config.todayIso)
+        ? config.todayIso
+        : formatKoClient(new Date().toISOString(), tz.code).dateIso);
+    const anchorTomorrowIso = config.tomorrowIso && !config.baseDate && /^\d{4}-\d{2}-\d{2}$/.test(config.tomorrowIso)
+      ? config.tomorrowIso
+      : shiftIsoDateClient(anchorTodayIso, 1);
+    const anchorNextTomorrowIso = config.nextTomorrowIso && !config.baseDate && /^\d{4}-\d{2}-\d{2}$/.test(config.nextTomorrowIso)
+      ? config.nextTomorrowIso
+      : shiftIsoDateClient(anchorTodayIso, 2);
 
     // Explicit provenance badge — NEVER disguise manual picks as AI!
     const hasManual = selections.some(s => s.isManual || String(s.source || '').toUpperCase() === 'MANUAL');
@@ -1055,7 +1224,9 @@
     else if (selections.length > 0) provenanceBadge = 'BET GENERATOR';
 
     const uniqueComps = Array.from(new Set(selections.map(s => s.competitionName).filter(Boolean)));
+    const uniqueCountries = Array.from(new Set(selections.map(s => s.country).filter(Boolean)));
     const competitionHeadline = uniqueComps.length === 1 ? uniqueComps[0].toUpperCase() : null;
+    const dateHeadingCtx = { anchorTodayIso, anchorTomorrowIso, anchorNextTomorrowIso, uniqueComps, uniqueCountries };
 
     const W = dimDef.width;
     const pages = [];
@@ -1064,16 +1235,6 @@
     // LAYOUT A1: THREE-DAY FOOTBALL SELECTIONS (Today + Tomorrow + Next Tomorrow)
     // ------------------------------------------------------------------------
     if (templateDef.layout === 'three_day') {
-      const anchorTodayIso = (config.baseDate && /^\d{4}-\d{2}-\d{2}$/.test(config.baseDate))
-        ? config.baseDate
-        : (config.todayIso || formatKoClient(new Date().toISOString(), tz.code).dateIso);
-      const anchorTomorrowIso = config.tomorrowIso && !config.baseDate
-        ? config.tomorrowIso
-        : shiftIsoDateClient(anchorTodayIso, 1);
-      const anchorNextTomorrowIso = config.nextTomorrowIso && !config.baseDate
-        ? config.nextTomorrowIso
-        : shiftIsoDateClient(anchorTodayIso, 2);
-
       const day1Items = selections.filter(s => s.dateIso === anchorTodayIso);
       const day2Items = selections.filter(s => s.dateIso === anchorTomorrowIso);
       const day3Items = selections.filter(s => s.dateIso === anchorNextTomorrowIso);
@@ -1092,7 +1253,7 @@
         const d3Slice = day3Items.slice(p * maxPerSec, (p + 1) * maxPerSec);
 
         const block1 = renderTwoDaySectionBlock(W, 224, theme, {
-          title: "TODAY'S MATCHES",
+          title: resolveGroupedDateHeading('three_day_selections', anchorTodayIso, dateHeadingCtx),
           dateIso: anchorTodayIso,
           accentHex: '#10b981',
           items: d1Slice,
@@ -1105,7 +1266,7 @@
 
         const block2Start = 224 + block1.height + 18;
         const block2 = renderTwoDaySectionBlock(W, block2Start, theme, {
-          title: "TOMORROW'S MATCHES",
+          title: resolveGroupedDateHeading('three_day_selections', anchorTomorrowIso, dateHeadingCtx),
           dateIso: anchorTomorrowIso,
           accentHex: '#2563eb',
           items: d2Slice,
@@ -1118,7 +1279,7 @@
 
         const block3Start = block2Start + block2.height + 18;
         const block3 = renderTwoDaySectionBlock(W, block3Start, theme, {
-          title: "NEXT TOMORROW'S MATCHES",
+          title: resolveGroupedDateHeading('three_day_selections', anchorNextTomorrowIso, dateHeadingCtx),
           dateIso: anchorNextTomorrowIso,
           accentHex: '#0ea5e9',
           items: d3Slice,
@@ -1169,12 +1330,8 @@
     // LAYOUT A2: TWO-DAY FOOTBALL SELECTIONS (Today + Tomorrow separated — Preserved 100%)
     // ------------------------------------------------------------------------
     if (templateDef.layout === 'two_day') {
-      const todayIso = (config.baseDate && /^\d{4}-\d{2}-\d{2}$/.test(config.baseDate))
-        ? config.baseDate
-        : (config.todayIso || formatKoClient(new Date().toISOString(), tz.code).dateIso);
-      const tomorrowIso = config.tomorrowIso && !config.baseDate
-        ? config.tomorrowIso
-        : shiftIsoDateClient(todayIso, 1);
+      const todayIso = anchorTodayIso;
+      const tomorrowIso = anchorTomorrowIso;
 
       const todayAll = selections.filter(s => s.dateIso === todayIso);
       const tomorrowAll = selections.filter(s => s.dateIso === tomorrowIso);
@@ -1208,7 +1365,7 @@
         const d2Slice = day2Items.slice(p * maxPerSec, (p + 1) * maxPerSec);
 
         const block1 = renderTwoDaySectionBlock(W, 232, theme, {
-          title: day1Iso === todayIso ? "TODAY'S MATCHES" : `DAY 1 MATCHES (${day1Iso})`,
+          title: resolveGroupedDateHeading('two_day_selections', day1Iso, dateHeadingCtx),
           dateIso: day1Iso,
           accentHex: '#10b981',
           items: d1Slice,
@@ -1221,7 +1378,7 @@
 
         const block2Start = 232 + block1.height + 24;
         const block2 = renderTwoDaySectionBlock(W, block2Start, theme, {
-          title: day2Iso === tomorrowIso ? "TOMORROW'S MATCHES" : `DAY 2 MATCHES (${day2Iso})`,
+          title: resolveGroupedDateHeading('two_day_selections', day2Iso, dateHeadingCtx),
           dateIso: day2Iso,
           accentHex: '#2563eb',
           items: d2Slice,
@@ -1256,45 +1413,72 @@
     }
 
     // ------------------------------------------------------------------------
-    // LAYOUT C: MULTI-DAY GROUPED (Separate day blocks + per-day combined odds)
+    // LAYOUT C: CHRONOLOGICAL MATCHDAY-GROUPED TEMPLATES (Weekend Reference Standard)
+    // Covers: Multi-Day, Weekend, Today's, Tomorrow's, Individual League,
+    //         Individual Country, Market-Specific & Competition-Specific Matchday
     // ------------------------------------------------------------------------
-    if (templateDef.layout === 'multi_day') {
+    const GROUPED_DATE_TEMPLATE_IDS = new Set([
+      'multi_day_selections',
+      'weekend_selections',
+      'today_selections',
+      'tomorrow_selections',
+      'league_selections',
+      'country_selections',
+      'market_selections',
+      'competition_matchday'
+    ]);
+
+    if (templateDef.layout === 'multi_day' || GROUPED_DATE_TEMPLATE_IDS.has(templateDef.id)) {
       const byDate = new Map();
       for (const s of selections) {
-        const k = s.dateIso || 'Upcoming';
+        const k = s.dateIso || anchorTodayIso || 'Upcoming';
         if (!byDate.has(k)) byDate.set(k, []);
         byDate.get(k).push(s);
       }
       const dateGroups = Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
       const maxPerPage = dimDef.maxRowsPerPage;
 
-      // Chunk date groups cleanly across pages
+      // Chunk date groups cleanly across slides without dropping overflow rows on busy matchdays
       const pageBuckets = [];
       let curBucket = [];
       let curCount = 0;
       for (const [dIso, grp] of dateGroups) {
-        if (curCount + grp.length > maxPerPage && curBucket.length > 0) {
-          pageBuckets.push(curBucket);
-          curBucket = [];
-          curCount = 0;
+        for (let offset = 0; offset < grp.length; offset += maxPerPage) {
+          const chunk = grp.slice(offset, offset + maxPerPage);
+          if (curCount + chunk.length > maxPerPage && curBucket.length > 0) {
+            pageBuckets.push(curBucket);
+            curBucket = [];
+            curCount = 0;
+          }
+          curBucket.push([dIso, chunk]);
+          curCount += chunk.length;
         }
-        curBucket.push([dIso, grp.slice(0, maxPerPage)]);
-        curCount += Math.min(grp.length, maxPerPage);
       }
       if (curBucket.length > 0 || pageBuckets.length === 0) pageBuckets.push(curBucket);
 
+      const defaultEmptyIso = templateDef.id === 'tomorrow_selections' ? anchorTomorrowIso : anchorTodayIso;
       const totalPages = pageBuckets.length;
       pageBuckets.forEach((bucket, p) => {
         let curY = 232;
         let bodySvg = '';
         if (bucket.length === 0) {
-          const empty = renderTimedTableSvg(W, curY, theme, { items: [], templateId: templateDef.id, timezoneShort: tz.shortLabel, showOdds, showProbability, showTotalOdds, inlineCrestMap });
-          bodySvg = empty.svg;
-          curY = empty.endY;
+          const emptyBlk = renderTwoDaySectionBlock(W, curY, theme, {
+            title: resolveGroupedDateHeading(templateDef.id, defaultEmptyIso, dateHeadingCtx),
+            dateIso: defaultEmptyIso,
+            accentHex: '#10b981',
+            items: [],
+            showOdds,
+            showProbability,
+            showTotalOdds,
+            emptyMessage: 'NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.',
+            inlineCrestMap
+          });
+          bodySvg = emptyBlk.svg;
+          curY += emptyBlk.height + 20;
         } else {
           bucket.forEach(([dIso, grp], idx) => {
             const blk = renderTwoDaySectionBlock(W, curY, theme, {
-              title: `MATCHDAY — ${formatPrettyDate(dIso)}`,
+              title: resolveGroupedDateHeading(templateDef.id, dIso, dateHeadingCtx),
               dateIso: dIso,
               accentHex: idx % 3 === 0 ? '#10b981' : (idx % 3 === 1 ? '#2563eb' : '#0ea5e9'),
               items: grp,
@@ -1323,13 +1507,21 @@
           + bodySvg
           + renderBrandFooterSvg(W, H, theme, { pageIndex: p, totalPages })
         );
-        pages.push({ pageNumber: p + 1, totalPages, width: W, height: H, svg });
+        pages.push({
+          pageNumber: p + 1,
+          totalPages,
+          width: W,
+          height: H,
+          svg,
+          datesDisplayed: bucket.length > 0 ? bucket.map(([d]) => d) : [defaultEmptyIso]
+        });
       });
       return { pages, theme, provenanceBadge, totalPages };
     }
 
     // ------------------------------------------------------------------------
-    // LAYOUT B: TIMED TABLE / SINGLE DAY / LEAGUE / COUNTRY / MARKET / FIXTURES / LIVE
+    // LAYOUT B: TIMED TABLE / UPCOMING FIXTURES WITHOUT PREDICTIONS / LIVE MATCH UPDATES
+    // (Prominent Universal Date Bar + Date & Kickoff/Live Status in every row!)
     // ------------------------------------------------------------------------
     const perPage = dimDef.maxRowsPerPage;
     const totalPages = Math.max(1, Math.ceil(Math.max(1, selections.length) / perPage));
@@ -1343,7 +1535,8 @@
         showOdds,
         showProbability,
         showTotalOdds,
-        inlineCrestMap
+        inlineCrestMap,
+        anchorTodayIso
       });
       const requiredH = table.endY + 116;
       const H = dimDef.height ? Math.max(dimDef.height, requiredH) : requiredH;
@@ -1361,7 +1554,14 @@
         + table.svg
         + renderBrandFooterSvg(W, H, theme, { pageIndex: p, totalPages })
       );
-      pages.push({ pageNumber: p + 1, totalPages, width: W, height: H, svg });
+      pages.push({
+        pageNumber: p + 1,
+        totalPages,
+        width: W,
+        height: H,
+        svg,
+        datesDisplayed: Array.from(new Set(slice.map(i => i.dateIso).filter(Boolean))).sort()
+      });
     }
 
     return { pages, theme, provenanceBadge, totalPages };
@@ -2657,6 +2857,10 @@
     MEDIA_STUDIO_TEMPLATES,
     EXPORT_DIMENSIONS,
     TIMEZONE_OPTIONS,
+    formatKoClient,
+    formatPrettyDate,
+    formatCompactDate,
+    resolveGroupedDateHeading,
     shiftIsoDateClient,
     validateOfficialClubCrestClient,
     resolveOfficialClubCrestUrl,
