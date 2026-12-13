@@ -425,14 +425,14 @@ async function run() {
       template: 'timed_selections',
       selections: [{ ...manualPick, source: 'TOP_TIPS_DP_V34', isManual: false }]
     });
-    assert.strictEqual(aiRender.provenanceBadge, 'TOP TIPS DP-v3.4');
+    assert.strictEqual(aiRender.provenanceBadge, 'TOP TIPS DP-V3.4');
   });
 
   // --------------------------------------------------------------------------
-  // 12. All 12 Extensible Graphic Templates Render Valid Clean Vector SVG
+  // 12. All 13 Extensible Graphic Templates Render Valid Clean Vector SVG
   // --------------------------------------------------------------------------
-  await test('12. All 12 graphic templates render valid SVG 1.1 with zero script injection & zero base64 leaks', async () => {
-    assert.strictEqual(studioEngine.MEDIA_STUDIO_TEMPLATES.length, 12);
+  await test('12. All 13 graphic templates render valid SVG 1.1 with zero script injection & zero raw text leaks', async () => {
+    assert.strictEqual(studioEngine.MEDIA_STUDIO_TEMPLATES.length, 13);
     const feed = mediaApi.buildStudioCandidateFeed(discoveryState, topTipsState, { timezone: 'WAT', horizon: 'all', includeLive: true }, fixedNowMs);
     const sampleSels = feed.upcomingCandidates.slice(0, 4).map(c => ({
       ...c,
@@ -859,8 +859,7 @@ async function run() {
       tomorrowIso: '2026-12-13',
       selections: []
     });
-    assert.ok(emptyGraphic.pages[0].svg.includes('No qualifying selections for today'));
-    assert.ok(emptyGraphic.pages[0].svg.includes('No qualifying selections for tomorrow'));
+    assert.ok(emptyGraphic.pages[0].svg.includes('NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.'));
   });
 
   // --------------------------------------------------------------------------
@@ -876,6 +875,7 @@ async function run() {
 
     const container = dom.window.document.getElementById('studio');
     studioEngine.renderSelectionsMediaStudio(container, {
+      skipCrestPreload: true,
       initialFeed: {
         ...feed,
         capabilityMatrix: mediaApi.buildStudioChannelCapabilities({}, 'IMAGE'),
@@ -890,8 +890,8 @@ async function run() {
     assert.ok(html.includes('Download PNG') && html.includes('Download SVG'), 'PNG & SVG export controls rendered');
     assert.ok(html.includes('CHANNEL-OPTIMIZED CAPTIONS'), 'Caption editor rendered');
     assert.ok(html.includes('OMNI-CHANNEL PUBLISHING'), 'Omni-channel publishing controls rendered');
-    assert.ok(container.querySelectorAll('[data-ms-field="template"] option').length === 12, 'All 12 templates present in dropdown');
-    assert.ok(container.querySelectorAll('[data-ms-field="dimensions"] option').length === 5, 'All 5 export dimensions present');
+    assert.ok(container.querySelectorAll('[data-ms-field="template"] option').length === 13, 'All 13 templates present in dropdown');
+    assert.ok(container.querySelectorAll('[data-ms-field="dimensions"] option').length === 6, 'All 6 export dimensions present');
     assert.ok(!html.includes('undefined'), 'Zero undefined text leaks in Admin Studio UI');
   });
 

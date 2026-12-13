@@ -369,19 +369,125 @@ const SELECTION_SOURCES = {
   UPCOMING_FIXTURE: 'UPCOMING_FIXTURE'
 };
 
-function matchesStudioHorizon(kickoffAt, horizonId, nowMs, tzIana) {
+// ============================================================================
+// 1B. OFFICIAL CLUB CREST VALIDATION & TEAM-ID GUARD (SECTION 3)
+// ============================================================================
+
+const ALLOWED_CLUB_CREST_HOSTS = [
+  'a.espncdn.com',
+  'media.api-sports.io',
+  'crests.football-data.org',
+  'upload.wikimedia.org'
+];
+
+const REJECTED_CREST_PATH_PATTERNS = [
+  /\/flags?\//i,
+  /flagcdn/i,
+  /\/leaguelogos?\//i,
+  /\/leagues?\//i,
+  /\/competitions?\//i,
+  /\/countries?\//i,
+  /default-team-logo/i,
+  /placeholder/i
+];
+
+/**
+ * Validates that a logo URL is a genuine official club crest matching the club's team ID.
+ * - Rejects country flags and competition logos.
+ * - Verifies numeric provider team ID matches numeric crest filename when both exist
+ *   (prevents club A's crest from ever being associated with club B).
+ */
+export function validateOfficialClubCrestUrl({ teamId = null, teamName = '', logoUrl = '' } = {}) {
+  const raw = String(logoUrl || '').trim();
+  if (!raw) {
+    return { valid: false, url: '', reason: 'No official crest URL supplied' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch (e) {
+    return { valid: false, url: '', reason: 'Malformed crest URL' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { valid: false, url: '', reason: 'Unsupported protocol' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_CLUB_CREST_HOSTS.some(h => host === h || host.endsWith('.' + h))) {
+    return { valid: false, url: '', reason: `Unverified crest host: ${host}` };
+  }
+  const fullPath = `${parsed.hostname}${parsed.pathname}`.toLowerCase();
+  for (const rx of REJECTED_CREST_PATH_PATTERNS) {
+    if (rx.test(fullPath)) {
+      return { valid: false, url: '', reason: 'Rejected non-club asset (flag, competition logo, or placeholder)' };
+    }
+  }
+
+  // Extract numeric team ID from ESPN / API-Sports / Football-Data official team logo URLs
+  const cleanTeamId = teamId !== null && teamId !== undefined ? String(teamId).trim() : '';
+  if (cleanTeamId && /^\d+$/.test(cleanTeamId)) {
+    const idMatch = parsed.pathname.match(/\/(?:teamlogos\/soccer\/(?:500|200|100)|football\/teams)\/(\d+)\.(?:png|svg|webp)$/i);
+    if (idMatch && idMatch[1] && idMatch[1] !== cleanTeamId) {
+      return {
+        valid: false,
+        url: '',
+        reason: `Cross-club crest mismatch blocked: teamId=${cleanTeamId} (${teamName}) does not match URL asset ID=${idMatch[1]}`
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    url: raw,
+    teamId: cleanTeamId || null,
+    reason: null
+  };
+}
+
+/**
+ * Validates both home and away crests on a fixture and guarantees opposing teams
+ * can never display the same club crest URL.
+ */
+export function validateFixtureCrestPair(homeTeamObj = {}, awayTeamObj = {}) {
+  const homeRes = validateOfficialClubCrestUrl({
+    teamId: homeTeamObj.id,
+    teamName: homeTeamObj.name,
+    logoUrl: homeTeamObj.logo
+  });
+  const awayRes = validateOfficialClubCrestUrl({
+    teamId: awayTeamObj.id,
+    teamName: awayTeamObj.name,
+    logoUrl: awayTeamObj.logo
+  });
+
+  // Prevent identical crest URL from being assigned to two different opposing clubs
+  const hName = String(homeTeamObj.name || '').trim().toLowerCase();
+  const aName = String(awayTeamObj.name || '').trim().toLowerCase();
+  if (homeRes.valid && awayRes.valid && homeRes.url === awayRes.url && hName && aName && hName !== aName) {
+    return {
+      home: { valid: false, url: '', reason: 'Duplicate crest URL detected across opposing teams' },
+      away: { valid: false, url: '', reason: 'Duplicate crest URL detected across opposing teams' }
+    };
+  }
+
+  return { home: homeRes, away: awayRes };
+}
+
+function matchesStudioHorizon(kickoffAt, horizonId, nowMs, tzIana, anchorIso = null) {
   const h = String(horizonId || 'all').toLowerCase().trim();
   if (h === 'all' || h === 'all_future') return true;
   const koMs = Date.parse(kickoffAt || '');
   if (!Number.isFinite(koMs)) return false;
 
-  const todayIso = formatIsoDateInTimezone(new Date(nowMs).toISOString(), tzIana);
+  const todayIso = anchorIso || formatIsoDateInTimezone(new Date(nowMs).toISOString(), tzIana);
   const tomorrowIso = shiftIsoDate(todayIso, 1);
+  const nextTomorrowIso = shiftIsoDate(todayIso, 2);
   const fxIso = formatIsoDateInTimezone(kickoffAt, tzIana);
 
   if (h === 'today') return fxIso === todayIso;
   if (h === 'tomorrow') return fxIso === tomorrowIso;
+  if (h === 'next_tomorrow') return fxIso === nextTomorrowIso;
   if (h === 'two_day' || h === '48h') return fxIso === todayIso || fxIso === tomorrowIso;
+  if (h === 'three_day' || h === '72h') return fxIso === todayIso || fxIso === tomorrowIso || fxIso === nextTomorrowIso;
   if (h === '24h') return koMs >= nowMs - 15 * 60000 && koMs <= nowMs + 24 * 3600000;
 
   const diffDays = (koMs - nowMs) / 86400000;
@@ -518,8 +624,11 @@ function resolveFixtureRecommendation(fx, mappedMarkets, topTipsByFixture, prefe
  */
 export function buildStudioCandidateFeed(discoveryState, topTipsState, filters = {}, nowMs = Date.now()) {
   const tz = resolveTimezoneMeta(filters.timezone || 'WAT');
-  const todayIso = formatIsoDateInTimezone(new Date(nowMs).toISOString(), tz.iana);
+  const rawBaseDate = String(filters.baseDate || '').trim();
+  const validBaseDate = /^\d{4}-\d{2}-\d{2}$/.test(rawBaseDate) ? rawBaseDate : null;
+  const todayIso = validBaseDate || formatIsoDateInTimezone(new Date(nowMs).toISOString(), tz.iana);
   const tomorrowIso = shiftIsoDate(todayIso, 1);
+  const nextTomorrowIso = shiftIsoDate(todayIso, 2);
 
   const fixturesMap = (discoveryState && discoveryState.fixturesMap) || {};
   const snapshotsMap = (topTipsState && topTipsState.snapshotsMap) || {};
@@ -586,7 +695,7 @@ export function buildStudioCandidateFeed(discoveryState, topTipsState, filters =
     if (isGenuineUpcoming) {
       if (dateFrom && koFormatted.dateIso < dateFrom) continue;
       if (dateTo && koFormatted.dateIso > dateTo) continue;
-      if (!dateFrom && !dateTo && !matchesStudioHorizon(fx.kickoffAt, horizon, nowMs, tz.iana)) continue;
+      if (!dateFrom && !dateTo && !matchesStudioHorizon(fx.kickoffAt, horizon, nowMs, tz.iana, todayIso)) continue;
     }
 
     const mappedMarkets = mapFixtureProviderMarkets(fx);
@@ -613,7 +722,14 @@ export function buildStudioCandidateFeed(discoveryState, topTipsState, filters =
 
     const dayBucket = koFormatted.dateIso === todayIso
       ? 'TODAY'
-      : (koFormatted.dateIso === tomorrowIso ? 'TOMORROW' : 'FUTURE');
+      : (koFormatted.dateIso === tomorrowIso
+        ? 'TOMORROW'
+        : (koFormatted.dateIso === nextTomorrowIso ? 'NEXT_TOMORROW' : 'FUTURE'));
+
+    const crestCheck = validateFixtureCrestPair(
+      { id: fx.homeTeam?.id || null, name: fx.homeTeam?.name || 'Home', logo: fx.homeTeam?.logo || '' },
+      { id: fx.awayTeam?.id || null, name: fx.awayTeam?.name || 'Away', logo: fx.awayTeam?.logo || '' }
+    );
 
     const candidate = {
       fixtureId: fx.fixtureId,
@@ -628,10 +744,14 @@ export function buildStudioCandidateFeed(discoveryState, topTipsState, filters =
       inCountryDirectory,
       seasonDisplay: fx.seasonDisplay || '2026-27',
       round: fx.round || null,
+      homeTeamId: fx.homeTeam?.id ? String(fx.homeTeam.id) : null,
+      awayTeamId: fx.awayTeam?.id ? String(fx.awayTeam.id) : null,
       homeTeam: fx.homeTeam?.name || 'Home',
       awayTeam: fx.awayTeam?.name || 'Away',
-      homeLogo: fx.homeTeam?.logo || '',
-      awayLogo: fx.awayTeam?.logo || '',
+      homeLogo: crestCheck.home.valid ? crestCheck.home.url : '',
+      awayLogo: crestCheck.away.valid ? crestCheck.away.url : '',
+      homeCrestVerified: crestCheck.home.valid,
+      awayCrestVerified: crestCheck.away.valid,
       homeScore: fx.homeScore ?? null,
       awayScore: fx.awayScore ?? null,
       statusShort: statusInfo.shortCode,
@@ -663,6 +783,7 @@ export function buildStudioCandidateFeed(discoveryState, topTipsState, filters =
 
   const todayList = upcomingCandidates.filter(c => c.dayBucket === 'TODAY');
   const tomorrowList = upcomingCandidates.filter(c => c.dayBucket === 'TOMORROW');
+  const nextTomorrowList = upcomingCandidates.filter(c => c.dayBucket === 'NEXT_TOMORROW');
 
   const limit = Math.min(200, Math.max(10, parseInt(filters.limit, 10) || 120));
 
@@ -671,10 +792,12 @@ export function buildStudioCandidateFeed(discoveryState, topTipsState, filters =
     timezone: tz,
     todayIso,
     tomorrowIso,
+    nextTomorrowIso,
     totalFutureInLedger,
     counts: {
       today: todayList.length,
       tomorrow: tomorrowList.length,
+      nextTomorrow: nextTomorrowList.length,
       upcomingFiltered: upcomingCandidates.length,
       live: liveCandidates.length,
       withVerifiedOdds: upcomingCandidates.filter(c => c.hasVerifiedOdds).length,
@@ -689,6 +812,7 @@ export function buildStudioCandidateFeed(discoveryState, topTipsState, filters =
     },
     todayCandidates: todayList.slice(0, 40),
     tomorrowCandidates: tomorrowList.slice(0, 40),
+    nextTomorrowCandidates: nextTomorrowList.slice(0, 40),
     upcomingCandidates: upcomingCandidates.slice(0, limit),
     liveCandidates: includeLive ? liveCandidates : liveCandidates.slice(0, 30),
     competitions: DEFAULT_MONITORED_COMPETITIONS.map(c => {
@@ -971,6 +1095,10 @@ export async function verifyGraphicSelectionsSnapshot({
 
     seenKeys.add(dedupeKey);
     const koFmt = formatKickoffInTimezone(kickoffAt, timezone);
+    const snapCrests = validateFixtureCrestPair(
+      { id: s.homeTeamId || null, name: homeTeam, logo: s.homeLogo || '' },
+      { id: s.awayTeamId || null, name: awayTeam, logo: s.awayLogo || '' }
+    );
 
     verified.push({
       fixtureId,
@@ -979,10 +1107,12 @@ export async function verifyGraphicSelectionsSnapshot({
       competitionName,
       competitionLogo: s.competitionLogo || '',
       country: s.country || '',
+      homeTeamId: s.homeTeamId ? String(s.homeTeamId) : null,
+      awayTeamId: s.awayTeamId ? String(s.awayTeamId) : null,
       homeTeam,
       awayTeam,
-      homeLogo: s.homeLogo || '',
-      awayLogo: s.awayLogo || '',
+      homeLogo: snapCrests.home.valid ? snapCrests.home.url : '',
+      awayLogo: snapCrests.away.valid ? snapCrests.away.url : '',
       kickoffAt,
       dateIso: koFmt.dateIso,
       dateLabel: koFmt.dateLabel,
@@ -1481,6 +1611,64 @@ export async function onRequest(context) {
       const mode = (url.searchParams.get('mode') || 'feed').toLowerCase();
       const mediaType = (url.searchParams.get('mediaType') || 'IMAGE').toUpperCase();
 
+      // CORS-safe verified official club crest resolver for standalone SVG/PNG export
+      if (mode === 'crest') {
+        const crestUrl = url.searchParams.get('url') || '';
+        const teamId = url.searchParams.get('teamId') || null;
+        const teamName = url.searchParams.get('teamName') || '';
+        const check = validateOfficialClubCrestUrl({ teamId, teamName, logoUrl: crestUrl });
+        if (!check.valid) {
+          return new Response(JSON.stringify({ success: false, error: check.reason }), {
+            status: 400,
+            headers: adminCorsHeaders()
+          });
+        }
+        try {
+          const upstream = await fetch(check.url, { signal: AbortSignal.timeout(6000) });
+          if (!upstream.ok) {
+            return new Response(JSON.stringify({ success: false, error: `Upstream crest HTTP ${upstream.status}` }), {
+              status: 502,
+              headers: adminCorsHeaders()
+            });
+          }
+          const ct = (upstream.headers.get('content-type') || 'image/png').split(';')[0].trim();
+          if (!ct.startsWith('image/')) {
+            return new Response(JSON.stringify({ success: false, error: 'Upstream response is not an image.' }), {
+              status: 422,
+              headers: adminCorsHeaders()
+            });
+          }
+          const buf = new Uint8Array(await upstream.arrayBuffer());
+          if (buf.byteLength > 512 * 1024) {
+            return new Response(JSON.stringify({ success: false, error: 'Crest image exceeds 512 KB ceiling.' }), {
+              status: 413,
+              headers: adminCorsHeaders()
+            });
+          }
+          let bin = '';
+          for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+          const b64 = typeof Buffer !== 'undefined' ? Buffer.from(buf).toString('base64') : btoa(bin);
+          return new Response(JSON.stringify({
+            success: true,
+            url: check.url,
+            teamId: check.teamId,
+            contentType: ct,
+            dataUri: `data:${ct};base64,${b64}`
+          }), {
+            status: 200,
+            headers: {
+              ...adminCorsHeaders(),
+              'Cache-Control': 'private, max-age=86400'
+            }
+          });
+        } catch (err) {
+          return new Response(JSON.stringify({ success: false, error: `Crest fetch error: ${err.message}` }), {
+            status: 502,
+            headers: adminCorsHeaders()
+          });
+        }
+      }
+
       const [discoveryState, topTipsState, accountsHealth, drafts, schedule, history] = await Promise.all([
         readDiscoveryState(kv),
         readTopTipsState(kv),
@@ -1505,6 +1693,7 @@ export async function onRequest(context) {
 
       const feed = buildStudioCandidateFeed(discoveryState, topTipsState, {
         timezone: url.searchParams.get('timezone') || 'WAT',
+        baseDate: url.searchParams.get('baseDate') || '',
         horizon: url.searchParams.get('horizon') || 'all',
         source: url.searchParams.get('source') || 'AUTO',
         kbSource: url.searchParams.get('kbSource') || 'all',

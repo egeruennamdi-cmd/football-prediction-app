@@ -3871,7 +3871,7 @@
                   <span style="background: rgba(59,130,246,0.22); color: #93c5fd; font-size: 0.68rem; font-weight: 800; padding: 3px 8px; border-radius: 20px; border: 1px solid rgba(96,165,250,0.45);">UNIVERSAL MARKET STUDIO</span>
                 </h3>
                 <div style="font-size: 0.78rem; color: #94a3b8; margin-top: 3px;">
-                  12 Branded Formats (Two-Day &amp; Timed Selections) &bull; Top Leagues Elite + Country Directory A-Z + Markets Directory &bull; PNG/SVG &amp; Omni-Channel Publishing
+                  13 Branded Formats (Three-Day, Two-Day &amp; Timed Selections) &bull; Official Club Crests &bull; Top Leagues Elite + Country Directory A-Z + Markets Directory &bull; PNG/SVG &amp; Omni-Channel Publishing
                 </div>
               </div>
             </div>

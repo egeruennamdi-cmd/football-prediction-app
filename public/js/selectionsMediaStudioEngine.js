@@ -17,11 +17,30 @@
 (function (root) {
   'use strict';
 
+  // Official DeepPredictBet Three-Colour Brand Specification (Section 4)
+  const OFFICIAL_BRAND_COLORS = {
+    DEEP: '#16A34A',     // Royal Green
+    PREDICT: '#2563EB',  // Royal Blue
+    BET: '#DC2626'       // Royal Red
+  };
+
   // ==========================================================================
-  // 1. TEMPLATE REGISTRY (12 EXTENSIBLE FORMATS — SECTION 5, 6, 7)
+  // 1. TEMPLATE REGISTRY (13 EXTENSIBLE FORMATS — THREE-DAY + TWO-DAY + TIMED)
   // ==========================================================================
 
   const MEDIA_STUDIO_TEMPLATES = [
+    {
+      id: 'three_day_selections',
+      name: 'Three-Day Football Selections (Today • Tomorrow • Next Tomorrow)',
+      shortName: 'Three-Day Picks',
+      layout: 'three_day',
+      defaultHeadline: 'THREE-DAY FOOTBALL SELECTIONS',
+      defaultSubtitle: 'TODAY • TOMORROW • NEXT TOMORROW VERIFIED MARKET SLATE',
+      defaultHorizon: 'three_day',
+      defaultDimensions: '1080x1720',
+      showDailyTotals: true,
+      description: 'Flagship three-matchday graphic with independent Today, Tomorrow & Next Tomorrow sections, official club crests, and separate daily combined decimal odds.'
+    },
     {
       id: 'two_day_selections',
       name: 'Two-Day Football Selections',
@@ -30,8 +49,9 @@
       defaultHeadline: 'TWO-DAY FOOTBALL SELECTIONS',
       defaultSubtitle: 'TODAY & TOMORROW VERIFIED MARKET SLATE',
       defaultHorizon: 'two_day',
+      defaultDimensions: '1080x1350',
       showDailyTotals: true,
-      description: 'Dedicated Today & Tomorrow match blocks with per-day combined decimal odds.'
+      description: 'Dedicated Today & Tomorrow match blocks with official club crests and per-day combined decimal odds.'
     },
     {
       id: 'timed_selections',
@@ -157,11 +177,12 @@
   ];
 
   const EXPORT_DIMENSIONS = [
-    { id: '1080x1350', label: 'Portrait 4:5 (1080 × 1350) — IG / FB / Telegram', width: 1080, height: 1350, maxRowsPerPage: 8, maxTwoDayPerSection: 4 },
-    { id: '1080x1080', label: 'Square 1:1 (1080 × 1080) — IG / X / FB', width: 1080, height: 1080, maxRowsPerPage: 6, maxTwoDayPerSection: 3 },
-    { id: '1080x1920', label: 'Vertical 9:16 (1080 × 1920) — Stories / Reels / Shorts', width: 1080, height: 1920, maxRowsPerPage: 13, maxTwoDayPerSection: 7 },
-    { id: '1920x1080', label: 'Landscape 16:9 (1920 × 1080) — X / YouTube / Web Banner', width: 1920, height: 1080, maxRowsPerPage: 7, maxTwoDayPerSection: 4 },
-    { id: '1080xAuto', label: 'Long-Format Auto Height (1080 × Auto) — Full Slate', width: 1080, height: null, maxRowsPerPage: 28, maxTwoDayPerSection: 14 }
+    { id: '1080x1720', label: 'Three-Day Tall Mobile (1080 × 1720) — Telegram / IG / FB', width: 1080, height: 1720, maxRowsPerPage: 11, maxTwoDayPerSection: 5, maxThreeDayPerSection: 4 },
+    { id: '1080x1350', label: 'Portrait 4:5 (1080 × 1350) — IG / FB / Telegram', width: 1080, height: 1350, maxRowsPerPage: 8, maxTwoDayPerSection: 4, maxThreeDayPerSection: 3 },
+    { id: '1080x1080', label: 'Square 1:1 (1080 × 1080) — IG / X / FB', width: 1080, height: 1080, maxRowsPerPage: 6, maxTwoDayPerSection: 3, maxThreeDayPerSection: 2 },
+    { id: '1080x1920', label: 'Vertical 9:16 (1080 × 1920) — Stories / Reels / Shorts', width: 1080, height: 1920, maxRowsPerPage: 13, maxTwoDayPerSection: 7, maxThreeDayPerSection: 4 },
+    { id: '1920x1080', label: 'Landscape 16:9 (1920 × 1080) — X / YouTube / Web Banner', width: 1920, height: 1080, maxRowsPerPage: 7, maxTwoDayPerSection: 4, maxThreeDayPerSection: 2 },
+    { id: '1080xAuto', label: 'Long-Format Auto Height (1080 × Auto) — Full Slate', width: 1080, height: null, maxRowsPerPage: 28, maxTwoDayPerSection: 14, maxThreeDayPerSection: 10 }
   ];
 
   const TIMEZONE_OPTIONS = [
@@ -292,6 +313,12 @@
     }
   }
 
+  function shiftIsoDateClient(isoDate, deltaDays) {
+    const p = String(isoDate || '').split('-').map(Number);
+    if (p.length !== 3 || p.some(isNaN)) return '';
+    return new Date(Date.UTC(p[0], p[1] - 1, p[2] + deltaDays)).toISOString().slice(0, 10);
+  }
+
   function formatPrettyDate(isoDate) {
     const p = String(isoDate || '').split('-').map(Number);
     if (p.length !== 3 || p.some(isNaN)) return String(isoDate || '');
@@ -399,18 +426,254 @@
   }
 
   // ==========================================================================
-  // 3. PURE VECTOR SVG BROADCAST GRAPHIC RENDERER (TEMPLATES A, B & C-L)
+  // 2B. OFFICIAL CLUB CREST VALIDATION, RESOLUTION & CACHING ENGINE (SECTION 3)
   // ==========================================================================
 
-  function renderClubBadgeSvg(cx, cy, radius, teamName) {
-    const color = teamAccentColor(teamName);
-    const abbr = escXml(teamInitials(teamName));
-    const fontSize = Math.round(radius * 0.72);
+  const ALLOWED_CREST_HOSTS = [
+    'a.espncdn.com',
+    'media.api-sports.io',
+    'crests.football-data.org',
+    'upload.wikimedia.org'
+  ];
+
+  const REJECTED_CREST_PATTERNS = [
+    /\/flags?\//i,
+    /flagcdn/i,
+    /\/leaguelogos?\//i,
+    /\/leagues?\//i,
+    /\/competitions?\//i,
+    /\/countries?\//i,
+    /default-team-logo/i,
+    /placeholder/i
+  ];
+
+  const officialCrestDataUriCache = new Map(); // normalizedUrl -> data:image/... | null
+
+  function makeCrestLookupKey(teamId, teamName) {
+    const cleanId = teamId !== null && teamId !== undefined && String(teamId).trim() ? String(teamId).trim() : '';
+    const cleanName = String(teamName || '').trim().toLowerCase();
+    return cleanId ? `id:${cleanId}|${cleanName}` : `name:${cleanName}`;
+  }
+
+  /**
+   * Validates that a club crest URL belongs to a verified official football CDN,
+   * is NOT a country flag or competition logo, and matches the club's numeric team ID
+   * (prevents cross-club crest misassignment).
+   */
+  function validateOfficialClubCrestClient({ teamId = null, teamName = '', logoUrl = '' } = {}) {
+    const raw = String(logoUrl || '').trim();
+    if (!raw) return { valid: false, url: '', reason: 'No crest URL available' };
+
+    if (/^data:image\/(?:png|svg\+xml|webp|jpeg);base64,/i.test(raw)) {
+      return { valid: true, url: raw, isDataUri: true, reason: null };
+    }
+
+    let parsed;
+    try {
+      parsed = new URL(raw);
+    } catch (e) {
+      return { valid: false, url: '', reason: 'Malformed crest URL' };
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { valid: false, url: '', reason: 'Unsupported URL protocol' };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (!ALLOWED_CREST_HOSTS.some(h => host === h || host.endsWith('.' + h))) {
+      return { valid: false, url: '', reason: `Unverified host: ${host}` };
+    }
+    const fullPath = `${parsed.hostname}${parsed.pathname}`.toLowerCase();
+    for (const rx of REJECTED_CREST_PATTERNS) {
+      if (rx.test(fullPath)) {
+        return { valid: false, url: '', reason: 'Non-club asset blocked (flag/competition/placeholder)' };
+      }
+    }
+
+    const cleanId = teamId !== null && teamId !== undefined ? String(teamId).trim() : '';
+    if (cleanId && /^\d+$/.test(cleanId)) {
+      const m = parsed.pathname.match(/\/(?:teamlogos\/soccer\/(?:500|200|100)|football\/teams)\/(\d+)\.(?:png|svg|webp)$/i);
+      if (m && m[1] && m[1] !== cleanId) {
+        return { valid: false, url: '', reason: `Cross-club crest mismatch blocked (${cleanId} vs ${m[1]})` };
+      }
+    }
+
+    return { valid: true, url: raw, isDataUri: false, reason: null };
+  }
+
+  /**
+   * Resolves a verified official club crest URL using:
+   *  1) Verified football provider team logo URL (strictly validated against teamId)
+   *  2) Existing authoritative TeamCrestRegistry (js/teamCrests.js) when provider logo is missing
+   */
+  function resolveOfficialClubCrestUrl({ teamId = null, teamName = '', logoUrl = '', competition = '' } = {}) {
+    const primary = validateOfficialClubCrestClient({ teamId, teamName, logoUrl });
+    if (primary.valid) return primary.url;
+
+    const reg = root.TeamCrestRegistry || root.TeamIdentityService;
+    if (reg && typeof reg.resolveTeamIdentity === 'function' && teamName) {
+      try {
+        const identity = reg.resolveTeamIdentity(teamName, { teamId, competition });
+        if (identity && identity.crestUrl && !identity.isNeutralPlaceholder && !/^data:image\/svg\+xml/i.test(identity.crestUrl)) {
+          const secondary = validateOfficialClubCrestClient({ teamId: identity.teamId || teamId, teamName, logoUrl: identity.crestUrl });
+          if (secondary.valid) return secondary.url;
+        }
+      } catch (e) {}
+    }
+    return '';
+  }
+
+  /**
+   * Preloads and caches verified official club crests as transparent inline PNG/SVG data URIs
+   * so standalone SVG previews, downloaded .svg files, and Canvas/Sharp PNG exports render
+   * authentic club crests reliably without browser CORS blocking.
+   */
+  async function preloadOfficialCrests(selections = [], options = {}) {
+    const resultMap = {};
+    const list = Array.isArray(selections) ? selections : [];
+    const fetchFn = options.fetchFn || (typeof fetch === 'function' ? fetch : null);
+    const useServerProxy = options.useServerProxy !== false && typeof window !== 'undefined';
+
+    const tasks = new Map(); // lookupKey -> { teamId, teamName, url }
+    for (const s of list) {
+      if (!s) continue;
+      const hUrl = resolveOfficialClubCrestUrl({ teamId: s.homeTeamId, teamName: s.homeTeam, logoUrl: s.homeLogo, competition: s.competitionName });
+      const aUrl = resolveOfficialClubCrestUrl({ teamId: s.awayTeamId, teamName: s.awayTeam, logoUrl: s.awayLogo, competition: s.competitionName });
+      // Guard: never allow two different opposing teams in the same fixture to share an identical crest URL
+      const sameUrlCrossClub = hUrl && aUrl && hUrl === aUrl && String(s.homeTeam || '').toLowerCase() !== String(s.awayTeam || '').toLowerCase();
+      if (hUrl && !sameUrlCrossClub) {
+        const k = makeCrestLookupKey(s.homeTeamId, s.homeTeam);
+        if (!tasks.has(k)) tasks.set(k, { teamId: s.homeTeamId, teamName: s.homeTeam, url: hUrl });
+      }
+      if (aUrl && !sameUrlCrossClub) {
+        const k = makeCrestLookupKey(s.awayTeamId, s.awayTeam);
+        if (!tasks.has(k)) tasks.set(k, { teamId: s.awayTeamId, teamName: s.awayTeam, url: aUrl });
+      }
+    }
+
+    if (!fetchFn || tasks.size === 0) return resultMap;
+
+    const toDataUriFromResponse = async (res) => {
+      const ct = (res.headers.get('content-type') || 'image/png').split(';')[0].trim();
+      if (!ct.startsWith('image/')) return null;
+      if (typeof Buffer !== 'undefined' && typeof res.arrayBuffer === 'function') {
+        const ab = await res.arrayBuffer();
+        if (!ab || ab.byteLength === 0 || ab.byteLength > 512 * 1024) return null;
+        return `data:${ct};base64,${Buffer.from(ab).toString('base64')}`;
+      }
+      if (typeof res.blob === 'function' && typeof FileReader !== 'undefined') {
+        const blob = await res.blob();
+        if (!blob || blob.size === 0 || blob.size > 512 * 1024) return null;
+        return await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+      }
+      return null;
+    };
+
+    await Promise.allSettled(Array.from(tasks.entries()).map(async ([lookupKey, meta]) => {
+      if (/^data:image\//i.test(meta.url)) {
+        resultMap[lookupKey] = meta.url;
+        return;
+      }
+      if (officialCrestDataUriCache.has(meta.url)) {
+        const cached = officialCrestDataUriCache.get(meta.url);
+        if (cached) resultMap[lookupKey] = cached;
+        return;
+      }
+
+      let resolvedUri = null;
+      for (let attempt = 0; attempt < 2 && !resolvedUri; attempt++) {
+        try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
+          const res = await fetchFn(meta.url, { mode: 'cors', signal: controller ? controller.signal : undefined });
+          if (timer) clearTimeout(timer);
+          if (res && res.ok) {
+            resolvedUri = await toDataUriFromResponse(res);
+          } else if (res && res.status === 404) {
+            break; // Genuine 404 — no need to retry
+          }
+        } catch (e) {}
+      }
+
+      // Fallback through authenticated admin crest proxy when direct browser CORS is unavailable
+      if (!resolvedUri && useServerProxy) {
+        try {
+          const q = new URLSearchParams({ mode: 'crest', url: meta.url, teamName: meta.teamName || '' });
+          if (meta.teamId) q.set('teamId', String(meta.teamId));
+          const pRes = await fetchFn(`/api/admin/media-studio?${q.toString()}`, { headers: getAdminHeaders() });
+          if (pRes && pRes.ok) {
+            const pJson = await pRes.json();
+            if (pJson && pJson.success && pJson.dataUri) {
+              resolvedUri = pJson.dataUri;
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (resolvedUri) {
+        officialCrestDataUriCache.set(meta.url, resolvedUri);
+        resultMap[lookupKey] = resolvedUri;
+      }
+    }));
+
+    return resultMap;
+  }
+
+  // ==========================================================================
+  // 3. PURE VECTOR SVG BROADCAST GRAPHIC RENDERER (3-DAY, 2-DAY, TIMED & ALL)
+  // ==========================================================================
+
+  /**
+   * Renders an official transparent club crest matched strictly to its team ID,
+   * preserving original aspect ratio via preserveAspectRatio="xMidYMid meet".
+   * Falls back to a clean neutral geometric shield (NEVER team initials, flags, or wrong crests)
+   * only when no verified official crest exists.
+   */
+  function renderOfficialClubCrestSvg(cx, cy, size, { teamId = null, teamName = '', logoUrl = '', inlineCrestMap = {}, blockedDuplicate = false } = {}) {
+    const r = Math.round(size / 2);
+    const x = Math.round(cx - r);
+    const y = Math.round(cy - r);
+
+    let crestHref = '';
+    if (!blockedDuplicate) {
+      const lookupKey = makeCrestLookupKey(teamId, teamName);
+      const fromMap = inlineCrestMap && (inlineCrestMap[lookupKey] || inlineCrestMap[String(logoUrl || '')]);
+      if (fromMap && /^data:image\//i.test(fromMap)) {
+        crestHref = fromMap;
+      } else {
+        const verifiedUrl = resolveOfficialClubCrestUrl({ teamId, teamName, logoUrl });
+        if (verifiedUrl && officialCrestDataUriCache.has(verifiedUrl) && officialCrestDataUriCache.get(verifiedUrl)) {
+          crestHref = officialCrestDataUriCache.get(verifiedUrl);
+        } else if (verifiedUrl && /^data:image\//i.test(verifiedUrl)) {
+          crestHref = verifiedUrl;
+        }
+      }
+    }
+
+    if (crestHref) {
+      const pad = 2;
+      const imgSize = Math.max(16, size - pad * 2);
+      const imgX = Math.round(cx - imgSize / 2);
+      const imgY = Math.round(cy - imgSize / 2);
+      return `
+        <g data-crest-status="official" data-team="${escXml(teamName)}">
+          <circle cx="${cx}" cy="${cy}" r="${r + 1}" fill="rgba(255,255,255,0.06)" stroke="rgba(148,163,184,0.28)" stroke-width="1" />
+          <image x="${imgX}" y="${imgY}" width="${imgSize}" height="${imgSize}" href="${escXml(crestHref)}" preserveAspectRatio="xMidYMid meet" />
+        </g>
+      `;
+    }
+
+    // Neutral fallback shield when no verified official club crest is available (NO fake initials!)
+    const sx = cx - 12;
+    const sy = cy - 13;
     return `
-      <g>
-        <circle cx="${cx}" cy="${cy}" r="${radius}" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="2" />
-        <circle cx="${cx}" cy="${cy}" r="${Math.max(4, radius - 3)}" fill="${color}" fill-opacity="0.16" />
-        <text x="${cx}" y="${cy + Math.round(fontSize * 0.35)}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${fontSize}">${abbr}</text>
+      <g data-crest-status="neutral-fallback" data-team="${escXml(teamName)}">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="rgba(30,41,59,0.85)" stroke="rgba(148,163,184,0.40)" stroke-width="1.2" />
+        <path d="M ${sx + 12} ${sy + 3} L ${sx + 20} ${sy + 6} L ${sx + 20} ${sy + 14} C ${sx + 20} ${sy + 19} ${sx + 16} ${sy + 22.5} ${sx + 12} ${sy + 24} C ${sx + 8} ${sy + 22.5} ${sx + 4} ${sy + 19} ${sx + 4} ${sy + 14} L ${sx + 4} ${sy + 6} Z" fill="#1e293b" stroke="#64748b" stroke-width="1.4" />
+        <circle cx="${cx}" cy="${cy - 1}" r="3.2" fill="none" stroke="#94a3b8" stroke-width="1.3" />
       </g>
     `;
   }
@@ -418,64 +681,71 @@
   function renderBrandHeaderSvg(W, theme, { headline, subtitle, timezoneShort, provenanceBadge, pageIndex, totalPages, showCompetitionBranding, competitionHeadline }) {
     const isWide = W >= 1600;
     const padX = isWide ? 64 : 44;
-    const badgeY = 38;
+    const badgeY = 36;
     const pageTag = totalPages > 1 ? `PAGE ${pageIndex + 1} / ${totalPages}` : 'VERIFIED DATA';
 
     return `
-      <!-- Top Brand Header Strip -->
-      <rect x="0" y="0" width="${W}" height="6" fill="url(#dpAccentBar)" />
+      <!-- Top Official Three-Colour Brand Accent Strip (Royal Green / Royal Blue / Royal Red) -->
+      <rect x="0" y="0" width="${W}" height="6" fill="url(#dpOfficialTriBar)" />
 
-      <!-- Brand Crest + Wordmark -->
+      <!-- Official DeepPredictBet Brand Emblem + Three-Colour Wordmark -->
       <g transform="translate(${padX}, ${badgeY})">
-        <rect x="0" y="0" width="44" height="44" rx="11" fill="url(#dpBrandShield)" stroke="${theme.primaryBright}" stroke-width="1.5" />
-        <text x="22" y="29" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18">DP</text>
-        <text x="58" y="21" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="22" letter-spacing="1.2">DEEPPREDICTBET</text>
-        <text x="58" y="39" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12" letter-spacing="2">MATCH &amp; MARKET INTELLIGENCE STUDIO</text>
+        <rect x="0" y="0" width="46" height="46" rx="12" fill="#0b152b" stroke="url(#dpOfficialTriBar)" stroke-width="2" />
+        <rect x="7" y="37" width="10" height="3.5" rx="1.75" fill="${OFFICIAL_BRAND_COLORS.DEEP}" />
+        <rect x="18" y="37" width="10" height="3.5" rx="1.75" fill="${OFFICIAL_BRAND_COLORS.PREDICT}" />
+        <rect x="29" y="37" width="10" height="3.5" rx="1.75" fill="${OFFICIAL_BRAND_COLORS.BET}" />
+        <text x="23" y="29" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18" letter-spacing="0.4"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">D</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">P</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">B</tspan></text>
+
+        <!-- High-contrast dark glass backing behind wordmark so official Royal Green/Blue/Red pop crisply -->
+        <rect x="56" y="0" width="268" height="29" rx="7" fill="rgba(255,255,255,0.04)" />
+        <text x="62" y="23" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="25" letter-spacing="1.1"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">DEEP</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">PREDICT</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">BET</tspan></text>
+        <text x="62" y="42" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11.5" letter-spacing="2">MATCH &amp; MARKET INTELLIGENCE STUDIO</text>
       </g>
 
-      <!-- Right Status Pills (Timezone + Provenance + Page) -->
+      <!-- Right Status Pills (Timezone + Provenance) -->
       <g>
-        <rect x="${W - padX - 180}" y="${badgeY + 4}" width="180" height="34" rx="17" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-width="1.2" />
-        <text x="${W - padX - 90}" y="${badgeY + 26}" text-anchor="middle" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13" letter-spacing="0.8">${escXml(timezoneShort)}</text>
+        <rect x="${W - padX - 180}" y="${badgeY + 6}" width="180" height="34" rx="17" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-width="1.2" />
+        <text x="${W - padX - 90}" y="${badgeY + 28}" text-anchor="middle" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13" letter-spacing="0.8">${escXml(timezoneShort)}</text>
 
-        <rect x="${W - padX - 380}" y="${badgeY + 4}" width="188" height="34" rx="17" fill="rgba(59,130,246,0.16)" stroke="#60a5fa" stroke-width="1.2" />
-        <text x="${W - padX - 286}" y="${badgeY + 26}" text-anchor="middle" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12" letter-spacing="0.6">${escXml(provenanceBadge)}</text>
+        <rect x="${W - padX - 380}" y="${badgeY + 6}" width="188" height="34" rx="17" fill="rgba(59,130,246,0.16)" stroke="#60a5fa" stroke-width="1.2" />
+        <text x="${W - padX - 286}" y="${badgeY + 28}" text-anchor="middle" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12" letter-spacing="0.6">${escXml(provenanceBadge)}</text>
       </g>
 
       <!-- Headline Banner -->
-      <rect x="${padX}" y="102" width="${W - padX * 2}" height="106" rx="18" fill="url(#dpHeaderBox)" stroke="${theme.primary}" stroke-opacity="0.45" stroke-width="1.6" />
-      <rect x="${padX}" y="102" width="8" height="106" rx="4" fill="${theme.primary}" />
+      <rect x="${padX}" y="102" width="${W - padX * 2}" height="104" rx="18" fill="url(#dpHeaderBox)" stroke="${theme.primary}" stroke-opacity="0.45" stroke-width="1.6" />
+      <rect x="${padX}" y="102" width="8" height="104" rx="4" fill="url(#dpOfficialTriBarVert)" />
 
-      <text x="${padX + 28}" y="148" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${isWide ? 38 : 34}" letter-spacing="0.8">${escXml(truncate(headline || 'FOOTBALL SELECTIONS', isWide ? 48 : 36))}</text>
-      <text x="${padX + 28}" y="182" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="16" letter-spacing="1.4">${escXml(truncate(subtitle || 'VERIFIED FOOTBALL DATA & MARKET INTELLIGENCE', isWide ? 74 : 56))}</text>
+      <text x="${padX + 28}" y="147" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="${isWide ? 38 : 33}" letter-spacing="0.8">${escXml(truncate(headline || 'THREE-DAY FOOTBALL SELECTIONS', isWide ? 48 : 36))}</text>
+      <text x="${padX + 28}" y="180" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="15.5" letter-spacing="1.2">${escXml(truncate(subtitle || 'VERIFIED FOOTBALL DATA & MARKET INTELLIGENCE', isWide ? 74 : 58))}</text>
 
-      <!-- Right Competition / Page Pill inside Banner -->
-      <rect x="${W - padX - 210}" y="135" width="186" height="40" rx="10" fill="rgba(2,6,23,0.72)" stroke="${theme.primaryBright}" stroke-opacity="0.5" stroke-width="1.2" />
-      <text x="${W - padX - 117}" y="160" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13" letter-spacing="1">${escXml(showCompetitionBranding && competitionHeadline ? truncate(competitionHeadline, 18) : pageTag)}</text>
+      <!-- Right Competition / Verified Data Pill inside Banner -->
+      <rect x="${W - padX - 208}" y="134" width="184" height="40" rx="10" fill="rgba(2,6,23,0.75)" stroke="${theme.primaryBright}" stroke-opacity="0.5" stroke-width="1.2" />
+      <text x="${W - padX - 116}" y="159" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13" letter-spacing="1">${escXml(showCompetitionBranding && competitionHeadline ? truncate(competitionHeadline, 18) : pageTag)}</text>
     `;
   }
 
   function renderBrandFooterSvg(W, H, theme, { pageIndex, totalPages }) {
     const isWide = W >= 1600;
     const padX = isWide ? 64 : 44;
-    const footerY = H - 92;
+    const footerY = H - 90;
 
     return `
       <g>
         <line x1="${padX}" y1="${footerY}" x2="${W - padX}" y2="${footerY}" stroke="rgba(148,163,184,0.22)" stroke-width="1.5" />
-        <rect x="${padX}" y="${footerY + 14}" width="${W - padX * 2}" height="58" rx="14" fill="rgba(6,13,28,0.90)" stroke="rgba(56,189,248,0.24)" stroke-width="1.2" />
+        <rect x="${padX}" y="${footerY + 12}" width="${W - padX * 2}" height="58" rx="14" fill="rgba(6,13,28,0.92)" stroke="rgba(56,189,248,0.24)" stroke-width="1.2" />
 
-        <text x="${padX + 22}" y="${footerY + 41}" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18" letter-spacing="0.8">DEEPPREDICTBET.COM</text>
-        <text x="${padX + 22}" y="${footerY + 61}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="600" font-size="12">18+ | Gamble Responsibly • Statistical analysis &amp; verified schedules only — no outcomes guaranteed.</text>
+        <text x="${padX + 22}" y="${footerY + 39}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18.5" letter-spacing="0.9"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">DEEP</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">PREDICT</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">BET</tspan><tspan fill="#e2e8f0">.COM</tspan></text>
+        <text x="${padX + 22}" y="${footerY + 59}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="600" font-size="12">18+ | Gamble Responsibly • Statistical analysis &amp; verified schedules only — no outcomes guaranteed.</text>
 
-        <text x="${W - padX - 22}" y="${footerY + 42}" text-anchor="end" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">TELEGRAM • X • IG • FB • @DEEPPREDICTBET</text>
-        <text x="${W - padX - 22}" y="${footerY + 60}" text-anchor="end" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${totalPages > 1 ? `SLIDE ${pageIndex + 1} OF ${totalPages} • ` : ''}VERIFIED PROVIDER DATA</text>
+        <text x="${W - padX - 22}" y="${footerY + 40}" text-anchor="end" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">TELEGRAM • X • IG • FB • @DEEPPREDICTBET</text>
+        <text x="${W - padX - 22}" y="${footerY + 58}" text-anchor="end" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${totalPages > 1 ? `SLIDE ${pageIndex + 1} OF ${totalPages} • ` : ''}VERIFIED PROVIDER DATA</text>
       </g>
     `;
   }
 
   /**
-   * Renders Graphic Template A — TWO-DAY FOOTBALL SELECTIONS (Today + Tomorrow + Daily Combined Odds)
+   * Renders a Matchday Section Block (shared by Three-Day, Two-Day & Multi-Day templates)
+   * with official club crests, verified markets, verified odds & independent daily combined odds.
    */
   function renderTwoDaySectionBlock(W, startY, theme, {
     title,
@@ -485,15 +755,16 @@
     showOdds,
     showProbability,
     showTotalOdds,
-    emptyMessage
+    emptyMessage,
+    inlineCrestMap = {}
   }) {
     const isWide = W >= 1600;
     const padX = isWide ? 64 : 44;
     const boxW = W - padX * 2;
-    const headerH = 48;
-    const rowH = 66;
-    const footerH = (showOdds && showTotalOdds) ? 50 : 12;
-    const bodyRowsH = items.length > 0 ? items.length * rowH : 74;
+    const headerH = 46;
+    const rowH = 68;
+    const footerH = (showOdds && showTotalOdds) ? 48 : 12;
+    const bodyRowsH = items.length > 0 ? items.length * rowH : 68;
     const blockH = headerH + bodyRowsH + footerH + 10;
 
     let svg = `
@@ -503,18 +774,18 @@
       <path d="M ${padX + 18} ${startY} L ${padX + boxW - 18} ${startY} Q ${padX + boxW} ${startY} ${padX + boxW} ${startY + 18} L ${padX + boxW} ${startY + headerH} L ${padX} ${startY + headerH} L ${padX} ${startY + 18} Q ${padX} ${startY} ${padX + 18} ${startY} Z" fill="${accentHex}" fill-opacity="0.22" />
       <rect x="${padX}" y="${startY + headerH - 2}" width="${boxW}" height="2" fill="${accentHex}" fill-opacity="0.55" />
 
-      <text x="${padX + 24}" y="${startY + 32}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="20" letter-spacing="1.2">${escXml(title)}</text>
-      <rect x="${padX + boxW - 245}" y="${startY + 10}" width="225" height="28" rx="14" fill="rgba(2,6,23,0.75)" stroke="${accentHex}" stroke-width="1" />
-      <text x="${padX + boxW - 132}" y="${startY + 29}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${escXml(formatPrettyDate(dateIso))}</text>
+      <text x="${padX + 24}" y="${startY + 31}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="19.5" letter-spacing="1.1">${escXml(title)}</text>
+      <rect x="${padX + boxW - 255}" y="${startY + 9}" width="235" height="28" rx="14" fill="rgba(2,6,23,0.78)" stroke="${accentHex}" stroke-width="1.1" />
+      <text x="${padX + boxW - 137}" y="${startY + 28}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${escXml(formatPrettyDate(dateIso))}</text>
     `;
 
     let curY = startY + headerH + 6;
     if (items.length === 0) {
       svg += `
-        <rect x="${padX + 16}" y="${curY + 8}" width="${boxW - 32}" height="52" rx="12" fill="rgba(15,23,42,0.72)" stroke="rgba(148,163,184,0.22)" stroke-dasharray="6,4" />
-        <text x="${W / 2}" y="${curY + 39}" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="15">${escXml(emptyMessage || 'No verified qualifying selections scheduled for this day.')}</text>
+        <rect x="${padX + 16}" y="${curY + 8}" width="${boxW - 32}" height="48" rx="12" fill="rgba(15,23,42,0.72)" stroke="rgba(148,163,184,0.22)" stroke-dasharray="6,4" />
+        <text x="${W / 2}" y="${curY + 37}" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="14" letter-spacing="0.5">${escXml(emptyMessage || 'NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.')}</text>
       `;
-      curY += 74;
+      curY += 68;
     } else {
       items.forEach((item, idx) => {
         const bg = idx % 2 === 0 ? 'rgba(17,29,56,0.88)' : 'rgba(13,23,45,0.88)';
@@ -524,7 +795,7 @@
 
         const rightEdge = padX + boxW - 16;
         const oddsBoxW = showOdds ? 102 : 0;
-        const tipBoxW = isWide ? 280 : 184;
+        const tipBoxW = isWide ? 280 : 182;
         const oddsX = rightEdge - oddsBoxW;
         const tipX = oddsX - (showOdds ? 10 : 0) - tipBoxW;
 
@@ -532,37 +803,42 @@
         const fixLeft = padX + 126;
         const fixRight = tipX - 10;
         const teamCenterX = fixLeft + ((fixRight - fixLeft) / 2);
-        const homeBadgeX = fixLeft + 18;
-        const awayBadgeX = fixRight - 18;
+        const homeBadgeX = fixLeft + 20;
+        const awayBadgeX = fixRight - 20;
         const maxTeamChars = isWide ? 24 : 13;
+
+        // Cross-team duplicate crest guard
+        const hUrlNorm = resolveOfficialClubCrestUrl({ teamId: item.homeTeamId, teamName: item.homeTeam, logoUrl: item.homeLogo, competition: item.competitionName });
+        const aUrlNorm = resolveOfficialClubCrestUrl({ teamId: item.awayTeamId, teamName: item.awayTeam, logoUrl: item.awayLogo, competition: item.competitionName });
+        const dupCrestBlocked = Boolean(hUrlNorm && aUrlNorm && hUrlNorm === aUrlNorm && String(item.homeTeam || '').toLowerCase() !== String(item.awayTeam || '').toLowerCase());
 
         svg += `
           <g>
             <rect x="${padX + 14}" y="${curY + 3}" width="${boxW - 28}" height="${rowH - 6}" rx="12" fill="${bg}" stroke="rgba(148,163,184,0.16)" stroke-width="1" />
 
-            <!-- Country & League Tag -->
+            <!-- Country & League Tag + Kickoff Time -->
             <rect x="${padX + 24}" y="${curY + 13}" width="42" height="22" rx="6" fill="${cCol}" fill-opacity="0.24" stroke="${cCol}" stroke-width="1" />
             <text x="${padX + 45}" y="${curY + 28}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">${escXml(cCode)}</text>
             <text x="${padX + 72}" y="${curY + 28}" fill="#93c5fd" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="12">${escXml(leagueCode)}</text>
-            <text x="${padX + 24}" y="${curY + 50}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12">${escXml(koTime || truncate(item.competitionName, 14))}</text>
+            <text x="${padX + 24}" y="${curY + 51}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12">${escXml(koTime || truncate(item.competitionName, 14))}</text>
 
-            <!-- Home Team + Crest vs Away Team + Crest (Zero Overlap Guaranteed) -->
-            ${renderClubBadgeSvg(homeBadgeX, curY + 33, 14, item.homeTeam)}
-            <text x="${teamCenterX - 20}" y="${curY + 38}" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 14.5}">${escXml(truncate(item.homeTeam, maxTeamChars))}</text>
-            <rect x="${teamCenterX - 15}" y="${curY + 21}" width="30" height="24" rx="7" fill="rgba(59,130,246,0.18)" />
-            <text x="${teamCenterX}" y="${curY + 37}" text-anchor="middle" fill="#60a5fa" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">VS</text>
-            <text x="${teamCenterX + 20}" y="${curY + 38}" text-anchor="start" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 14.5}">${escXml(truncate(item.awayTeam, maxTeamChars))}</text>
-            ${renderClubBadgeSvg(awayBadgeX, curY + 33, 14, item.awayTeam)}
+            <!-- Home Team + Official Club Crest vs Away Team + Official Club Crest -->
+            ${renderOfficialClubCrestSvg(homeBadgeX, curY + 34, 34, { teamId: item.homeTeamId, teamName: item.homeTeam, logoUrl: item.homeLogo, inlineCrestMap, blockedDuplicate: dupCrestBlocked })}
+            <text x="${teamCenterX - 20}" y="${curY + 39}" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 14.5}">${escXml(truncate(item.homeTeam, maxTeamChars))}</text>
+            <rect x="${teamCenterX - 15}" y="${curY + 22}" width="30" height="24" rx="7" fill="rgba(59,130,246,0.18)" />
+            <text x="${teamCenterX}" y="${curY + 38}" text-anchor="middle" fill="#60a5fa" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">VS</text>
+            <text x="${teamCenterX + 20}" y="${curY + 39}" text-anchor="start" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 14.5}">${escXml(truncate(item.awayTeam, maxTeamChars))}</text>
+            ${renderOfficialClubCrestSvg(awayBadgeX, curY + 34, 34, { teamId: item.awayTeamId, teamName: item.awayTeam, logoUrl: item.awayLogo, inlineCrestMap, blockedDuplicate: dupCrestBlocked })}
 
             <!-- Selected Market Pill -->
-            <rect x="${tipX}" y="${curY + 13}" width="${tipBoxW}" height="40" rx="10" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-opacity="0.7" stroke-width="1.2" />
-            <text x="${tipX + tipBoxW / 2}" y="${curY + (showProbability && item.probability ? 31 : 38)}" text-anchor="middle" fill="#ecfdf5" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="14">${escXml(truncate(item.marketShortLabel || item.marketLabel || 'Scheduled', isWide ? 24 : 18))}</text>
-            ${showProbability && item.probability ? `<text x="${tipX + tipBoxW / 2}" y="${curY + 47}" text-anchor="middle" fill="#6ee7b7" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${Number(item.probability).toFixed(0)}% Model Prob</text>` : ''}
+            <rect x="${tipX}" y="${curY + 13}" width="${tipBoxW}" height="42" rx="10" fill="rgba(16,185,129,0.16)" stroke="${theme.primaryBright}" stroke-opacity="0.7" stroke-width="1.2" />
+            <text x="${tipX + tipBoxW / 2}" y="${curY + (showProbability && item.probability ? 32 : 39)}" text-anchor="middle" fill="#ecfdf5" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="14">${escXml(truncate(item.marketShortLabel || item.marketLabel || 'Scheduled', isWide ? 24 : 18))}</text>
+            ${showProbability && item.probability ? `<text x="${tipX + tipBoxW / 2}" y="${curY + 48}" text-anchor="middle" fill="#6ee7b7" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${Number(item.probability).toFixed(0)}% Model Prob</text>` : ''}
 
             ${showOdds ? `
               <!-- Verified Odds Pill -->
-              <rect x="${oddsX}" y="${curY + 13}" width="${oddsBoxW}" height="40" rx="10" fill="${validOdds(item.odds) ? 'rgba(245,158,11,0.18)' : 'rgba(100,116,139,0.18)'}" stroke="${validOdds(item.odds) ? '#fbbf24' : '#64748b'}" stroke-width="1.2" />
-              <text x="${oddsX + oddsBoxW / 2}" y="${curY + 39}" text-anchor="middle" fill="${validOdds(item.odds) ? '#fde68a' : '#94a3b8'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="17">${validOdds(item.odds) ? `@ ${Number(item.odds).toFixed(2)}` : 'N/A'}</text>
+              <rect x="${oddsX}" y="${curY + 13}" width="${oddsBoxW}" height="42" rx="10" fill="${validOdds(item.odds) ? 'rgba(245,158,11,0.18)' : 'rgba(100,116,139,0.18)'}" stroke="${validOdds(item.odds) ? '#fbbf24' : '#64748b'}" stroke-width="1.2" />
+              <text x="${oddsX + oddsBoxW / 2}" y="${curY + 40}" text-anchor="middle" fill="${validOdds(item.odds) ? '#fde68a' : '#94a3b8'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="17">${validOdds(item.odds) ? `@ ${Number(item.odds).toFixed(2)}` : 'N/A'}</text>
             ` : ''}
           </g>
         `;
@@ -570,7 +846,7 @@
       });
     }
 
-    // Per-Day Combined Odds Strip (STRICTLY per day!)
+    // Per-Day Combined Odds Strip (STRICTLY independent per day!)
     if (showOdds && showTotalOdds) {
       const calc = computeDailyCombinedOddsClient(items);
       const totalLabel = calc.allHaveOdds && calc.totalOdds
@@ -578,9 +854,9 @@
         : (items.length === 0 ? 'COMBINED DAILY ODDS: —' : 'COMBINED DAILY ODDS: OMITTED (UNAVAILABLE ODDS ON 1+ SELECTION)');
 
       svg += `
-        <rect x="${padX + 14}" y="${curY + 6}" width="${boxW - 28}" height="38" rx="10" fill="${calc.allHaveOdds ? 'rgba(245,158,11,0.16)' : 'rgba(30,41,59,0.75)'}" stroke="${calc.allHaveOdds ? '#f59e0b' : 'rgba(148,163,184,0.25)'}" stroke-width="1.2" />
-        <text x="${padX + 30}" y="${curY + 30}" fill="${calc.allHaveOdds ? '#fde68a' : '#94a3b8'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="14" letter-spacing="0.8">${escXml(totalLabel)}</text>
-        ${calc.allHaveOdds && calc.formula ? `<text x="${padX + boxW - 30}" y="${curY + 30}" text-anchor="end" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12">${escXml(truncate(calc.formula, 44))}</text>` : ''}
+        <rect x="${padX + 14}" y="${curY + 6}" width="${boxW - 28}" height="36" rx="10" fill="${calc.allHaveOdds ? 'rgba(245,158,11,0.16)' : 'rgba(30,41,59,0.75)'}" stroke="${calc.allHaveOdds ? '#f59e0b' : 'rgba(148,163,184,0.25)'}" stroke-width="1.2" />
+        <text x="${padX + 30}" y="${curY + 29}" fill="${calc.allHaveOdds ? '#fde68a' : '#94a3b8'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="14" letter-spacing="0.8">${escXml(totalLabel)}</text>
+        ${calc.allHaveOdds && calc.formula ? `<text x="${padX + boxW - 30}" y="${curY + 29}" text-anchor="end" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="12">${escXml(truncate(calc.formula, 44))}</text>` : ''}
       `;
     }
 
@@ -596,7 +872,8 @@
     timezoneShort,
     showOdds,
     showProbability,
-    showTotalOdds
+    showTotalOdds,
+    inlineCrestMap = {}
   }) {
     const isWide = W >= 1600;
     const padX = isWide ? 64 : 44;
@@ -664,13 +941,13 @@
           <text x="${xComp + 54}" y="${curY + 26}" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${escXml(truncate(item.competitionName, isWide ? 20 : 12))}</text>
           <text x="${xComp + 10}" y="${curY + 50}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${escXml(truncate(item.country || 'International', 18))}</text>
 
-          <!-- Home vs Away Teams + Crests -->
-          ${renderClubBadgeSvg(xFix + 22, curY + 33, 15, item.homeTeam)}
+          <!-- Home vs Away Teams + Official Club Crests -->
+          ${renderOfficialClubCrestSvg(xFix + 22, curY + 33, 34, { teamId: item.homeTeamId, teamName: item.homeTeam, logoUrl: item.homeLogo, inlineCrestMap })}
           <text x="${fixCenterX - 20}" y="${curY + 38}" text-anchor="end" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 15}">${escXml(truncate(item.homeTeam, maxChars))}</text>
           <rect x="${fixCenterX - 15}" y="${curY + 21}" width="30" height="24" rx="7" fill="rgba(255,255,255,0.08)" />
           <text x="${fixCenterX}" y="${curY + 37}" text-anchor="middle" fill="${theme.primaryBright}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="11">VS</text>
           <text x="${fixCenterX + 20}" y="${curY + 38}" text-anchor="start" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="${isWide ? 18 : 15}">${escXml(truncate(item.awayTeam, maxChars))}</text>
-          ${renderClubBadgeSvg(xFix + colFixW - 22, curY + 33, 15, item.awayTeam)}
+          ${renderOfficialClubCrestSvg(xFix + colFixW - 22, curY + 33, 34, { teamId: item.awayTeamId, teamName: item.awayTeam, logoUrl: item.awayLogo, inlineCrestMap })}
 
           ${!isFixturesOnly ? (isLive ? `
             <!-- Live Score Pill -->
@@ -724,6 +1001,7 @@
     const showProbability = Boolean(config.showProbability);
     const showTotalOdds = config.showTotalOdds !== false;
     const showCompetitionBranding = config.showCompetitionBranding !== false;
+    const inlineCrestMap = (config.inlineCrestMap && typeof config.inlineCrestMap === 'object') ? config.inlineCrestMap : {};
 
     const rawSelections = Array.isArray(config.selections) ? config.selections : [];
     // Normalize kickoff times into chosen timezone consistently
@@ -749,7 +1027,7 @@
     else if (templateDef.id === 'live_match_updates') provenanceBadge = 'LIVE SCOREBOARD';
     else if (hasManual && (hasTopTips || hasAiScout)) provenanceBadge = 'AI + MANUAL MIX';
     else if (hasManual) provenanceBadge = 'MANUAL SELECTION';
-    else if (hasTopTips) provenanceBadge = 'TOP TIPS DP-v3.4';
+    else if (hasTopTips) provenanceBadge = 'TOP TIPS DP-V3.4';
     else if (hasAiScout) provenanceBadge = 'AI SCOUT MODEL';
     else if (selections.length > 0) provenanceBadge = 'BET GENERATOR';
 
@@ -760,12 +1038,120 @@
     const pages = [];
 
     // ------------------------------------------------------------------------
-    // LAYOUT A: TWO-DAY FOOTBALL SELECTIONS (Today + Tomorrow separated)
+    // LAYOUT A1: THREE-DAY FOOTBALL SELECTIONS (Today + Tomorrow + Next Tomorrow)
+    // ------------------------------------------------------------------------
+    if (templateDef.layout === 'three_day') {
+      const anchorTodayIso = (config.baseDate && /^\d{4}-\d{2}-\d{2}$/.test(config.baseDate))
+        ? config.baseDate
+        : (config.todayIso || formatKoClient(new Date().toISOString(), tz.code).dateIso);
+      const anchorTomorrowIso = config.tomorrowIso && !config.baseDate
+        ? config.tomorrowIso
+        : shiftIsoDateClient(anchorTodayIso, 1);
+      const anchorNextTomorrowIso = config.nextTomorrowIso && !config.baseDate
+        ? config.nextTomorrowIso
+        : shiftIsoDateClient(anchorTodayIso, 2);
+
+      const day1Items = selections.filter(s => s.dateIso === anchorTodayIso);
+      const day2Items = selections.filter(s => s.dateIso === anchorTomorrowIso);
+      const day3Items = selections.filter(s => s.dateIso === anchorNextTomorrowIso);
+
+      const maxPerSec = dimDef.maxThreeDayPerSection || 3;
+      const totalPages = Math.max(
+        1,
+        Math.ceil(Math.max(1, day1Items.length) / maxPerSec),
+        Math.ceil(Math.max(1, day2Items.length) / maxPerSec),
+        Math.ceil(Math.max(1, day3Items.length) / maxPerSec)
+      );
+
+      for (let p = 0; p < totalPages; p++) {
+        const d1Slice = day1Items.slice(p * maxPerSec, (p + 1) * maxPerSec);
+        const d2Slice = day2Items.slice(p * maxPerSec, (p + 1) * maxPerSec);
+        const d3Slice = day3Items.slice(p * maxPerSec, (p + 1) * maxPerSec);
+
+        const block1 = renderTwoDaySectionBlock(W, 224, theme, {
+          title: "TODAY'S MATCHES",
+          dateIso: anchorTodayIso,
+          accentHex: '#10b981',
+          items: d1Slice,
+          showOdds,
+          showProbability,
+          showTotalOdds,
+          emptyMessage: 'NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.',
+          inlineCrestMap
+        });
+
+        const block2Start = 224 + block1.height + 18;
+        const block2 = renderTwoDaySectionBlock(W, block2Start, theme, {
+          title: "TOMORROW'S MATCHES",
+          dateIso: anchorTomorrowIso,
+          accentHex: '#2563eb',
+          items: d2Slice,
+          showOdds,
+          showProbability,
+          showTotalOdds,
+          emptyMessage: 'NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.',
+          inlineCrestMap
+        });
+
+        const block3Start = block2Start + block2.height + 18;
+        const block3 = renderTwoDaySectionBlock(W, block3Start, theme, {
+          title: "NEXT TOMORROW'S MATCHES",
+          dateIso: anchorNextTomorrowIso,
+          accentHex: '#0ea5e9',
+          items: d3Slice,
+          showOdds,
+          showProbability,
+          showTotalOdds,
+          emptyMessage: 'NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.',
+          inlineCrestMap
+        });
+
+        const requiredH = block3Start + block3.height + 108;
+        const H = dimDef.height ? Math.max(dimDef.height, requiredH) : requiredH;
+        const svg = wrapSvgDocument(W, H, theme,
+          renderBrandHeaderSvg(W, theme, {
+            headline: config.headline || templateDef.defaultHeadline,
+            subtitle: config.subtitle || templateDef.defaultSubtitle,
+            timezoneShort: tz.shortLabel,
+            provenanceBadge,
+            pageIndex: p,
+            totalPages,
+            showCompetitionBranding,
+            competitionHeadline
+          })
+          + block1.svg
+          + block2.svg
+          + block3.svg
+          + renderBrandFooterSvg(W, H, theme, { pageIndex: p, totalPages })
+        );
+
+        pages.push({
+          pageNumber: p + 1,
+          totalPages,
+          width: W,
+          height: H,
+          svg,
+          dayDates: { todayIso: anchorTodayIso, tomorrowIso: anchorTomorrowIso, nextTomorrowIso: anchorNextTomorrowIso },
+          dailyCombinedOdds: {
+            today: computeDailyCombinedOddsClient(d1Slice),
+            tomorrow: computeDailyCombinedOddsClient(d2Slice),
+            nextTomorrow: computeDailyCombinedOddsClient(d3Slice)
+          }
+        });
+      }
+      return { pages, theme, provenanceBadge, totalPages };
+    }
+
+    // ------------------------------------------------------------------------
+    // LAYOUT A2: TWO-DAY FOOTBALL SELECTIONS (Today + Tomorrow separated — Preserved 100%)
     // ------------------------------------------------------------------------
     if (templateDef.layout === 'two_day') {
-      const todayIso = config.todayIso || formatKoClient(new Date().toISOString(), tz.code).dateIso;
-      const tParts = todayIso.split('-').map(Number);
-      const tomorrowIso = config.tomorrowIso || new Date(Date.UTC(tParts[0], tParts[1] - 1, tParts[2] + 1)).toISOString().slice(0, 10);
+      const todayIso = (config.baseDate && /^\d{4}-\d{2}-\d{2}$/.test(config.baseDate))
+        ? config.baseDate
+        : (config.todayIso || formatKoClient(new Date().toISOString(), tz.code).dateIso);
+      const tomorrowIso = config.tomorrowIso && !config.baseDate
+        ? config.tomorrowIso
+        : shiftIsoDateClient(todayIso, 1);
 
       const todayAll = selections.filter(s => s.dateIso === todayIso);
       const tomorrowAll = selections.filter(s => s.dateIso === tomorrowIso);
@@ -806,19 +1192,21 @@
           showOdds,
           showProbability,
           showTotalOdds,
-          emptyMessage: `No qualifying selections for today (${formatPrettyDate(day1Iso)}).`
+          emptyMessage: `NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.`,
+          inlineCrestMap
         });
 
         const block2Start = 232 + block1.height + 24;
         const block2 = renderTwoDaySectionBlock(W, block2Start, theme, {
           title: day2Iso === tomorrowIso ? "TOMORROW'S MATCHES" : `DAY 2 MATCHES (${day2Iso})`,
           dateIso: day2Iso,
-          accentHex: '#3b82f6',
+          accentHex: '#2563eb',
           items: d2Slice,
           showOdds,
           showProbability,
           showTotalOdds,
-          emptyMessage: `No qualifying selections for tomorrow (${formatPrettyDate(day2Iso)}).`
+          emptyMessage: `NO QUALIFIED SELECTIONS AVAILABLE FOR THIS MATCHDAY.`,
+          inlineCrestMap
         });
 
         const requiredH = block2Start + block2.height + 114;
@@ -877,7 +1265,7 @@
         let curY = 232;
         let bodySvg = '';
         if (bucket.length === 0) {
-          const empty = renderTimedTableSvg(W, curY, theme, { items: [], templateId: templateDef.id, timezoneShort: tz.shortLabel, showOdds, showProbability, showTotalOdds });
+          const empty = renderTimedTableSvg(W, curY, theme, { items: [], templateId: templateDef.id, timezoneShort: tz.shortLabel, showOdds, showProbability, showTotalOdds, inlineCrestMap });
           bodySvg = empty.svg;
           curY = empty.endY;
         } else {
@@ -885,11 +1273,12 @@
             const blk = renderTwoDaySectionBlock(W, curY, theme, {
               title: `MATCHDAY — ${formatPrettyDate(dIso)}`,
               dateIso: dIso,
-              accentHex: idx % 2 === 0 ? '#10b981' : '#3b82f6',
+              accentHex: idx % 3 === 0 ? '#10b981' : (idx % 3 === 1 ? '#2563eb' : '#0ea5e9'),
               items: grp,
               showOdds,
               showProbability,
-              showTotalOdds
+              showTotalOdds,
+              inlineCrestMap
             });
             bodySvg += blk.svg;
             curY += blk.height + 22;
@@ -930,7 +1319,8 @@
         timezoneShort: tz.shortLabel,
         showOdds,
         showProbability,
-        showTotalOdds
+        showTotalOdds,
+        inlineCrestMap
       });
       const requiredH = table.endY + 116;
       const H = dimDef.height ? Math.max(dimDef.height, requiredH) : requiredH;
@@ -970,6 +1360,16 @@
       <stop offset="0%" stop-color="${theme.primary}" />
       <stop offset="50%" stop-color="${theme.secondary || '#3b82f6'}" />
       <stop offset="100%" stop-color="${theme.primaryBright || '#34d399'}" />
+    </linearGradient>
+    <linearGradient id="dpOfficialTriBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="${OFFICIAL_BRAND_COLORS.DEEP}" />
+      <stop offset="50%" stop-color="${OFFICIAL_BRAND_COLORS.PREDICT}" />
+      <stop offset="100%" stop-color="${OFFICIAL_BRAND_COLORS.BET}" />
+    </linearGradient>
+    <linearGradient id="dpOfficialTriBarVert" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="${OFFICIAL_BRAND_COLORS.DEEP}" />
+      <stop offset="50%" stop-color="${OFFICIAL_BRAND_COLORS.PREDICT}" />
+      <stop offset="100%" stop-color="${OFFICIAL_BRAND_COLORS.BET}" />
     </linearGradient>
     <linearGradient id="dpBrandShield" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${theme.primary}" />
@@ -1071,22 +1471,23 @@
     loading: false,
     error: null,
     notice: null,
-    template: 'two_day_selections',
+    template: 'three_day_selections',
     source: 'AUTO',
     kbSource: 'all',
     country: 'all',
     competition: 'all',
     market: 'all',
-    horizon: 'two_day',
+    horizon: 'three_day',
+    baseDate: '',
     dateFrom: '',
     dateTo: '',
     timezone: 'WAT',
-    dimensions: '1080x1350',
+    dimensions: '1080x1720',
     themeId: 'auto',
-    headline: 'TWO-DAY FOOTBALL SELECTIONS',
-    subtitle: 'TODAY & TOMORROW VERIFIED MARKET SLATE',
+    headline: 'THREE-DAY FOOTBALL SELECTIONS',
+    subtitle: 'TODAY • TOMORROW • NEXT TOMORROW VERIFIED MARKET SLATE',
     showOdds: true,
-    showProbability: false,
+    showProbability: true,
     showTotalOdds: true,
     showCompetitionBranding: true,
     search: '',
@@ -1098,6 +1499,7 @@
     scheduledAt: '',
     feed: null,
     selections: [],
+    inlineCrestMap: {},
     captions: { telegram: '', x: '', facebook: '', instagram: '', youtube: '', tiktok: '' },
     capabilityMatrix: {},
     drafts: [],
@@ -1106,6 +1508,19 @@
   };
 
   let studioContainerRef = null;
+  let crestPreloadSeq = 0;
+
+  async function triggerCrestPreloadForSelections() {
+    const seq = ++crestPreloadSeq;
+    try {
+      const resolved = await preloadOfficialCrests(studioState.selections);
+      if (seq !== crestPreloadSeq) return;
+      if (resolved && Object.keys(resolved).length > 0) {
+        studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...resolved };
+        paintStudio();
+      }
+    } catch (e) {}
+  }
 
   function buildSelectionFromCandidate(cand) {
     const rec = cand.recommended || {};
@@ -1116,6 +1531,8 @@
       competitionName: cand.competitionName,
       competitionLogo: cand.competitionLogo || '',
       country: cand.country || '',
+      homeTeamId: cand.homeTeamId || null,
+      awayTeamId: cand.awayTeamId || null,
       homeTeam: cand.homeTeam,
       awayTeam: cand.awayTeam,
       homeLogo: cand.homeLogo || '',
@@ -1149,6 +1566,25 @@
     if (tpl.id === 'live_match_updates') {
       const live = studioState.feed.liveCandidates || [];
       studioState.selections = live.slice(0, 8).map(buildSelectionFromCandidate);
+    } else if (tpl.id === 'three_day_selections') {
+      const pickTop = (arr, max) => {
+        const list = Array.isArray(arr) ? arr : [];
+        const withOdds = list.filter(c => c.hasVerifiedOdds);
+        const topTipsFirst = [...withOdds].sort((a, b) => {
+          const sa = a.recommended && a.recommended.source === 'TOP_TIPS_DP_V34' ? 1 : 0;
+          const sb = b.recommended && b.recommended.source === 'TOP_TIPS_DP_V34' ? 1 : 0;
+          return sb - sa;
+        });
+        return (topTipsFirst.length ? topTipsFirst : list).slice(0, max);
+      };
+      const d1 = pickTop(studioState.feed.todayCandidates, 4);
+      const d2 = pickTop(studioState.feed.tomorrowCandidates, 4);
+      const d3 = pickTop(studioState.feed.nextTomorrowCandidates, 4);
+      let combined = [...d1, ...d2, ...d3];
+      if (combined.length === 0) {
+        combined = (studioState.feed.upcomingCandidates || []).slice(0, 9);
+      }
+      studioState.selections = combined.map(buildSelectionFromCandidate);
     } else if (tpl.id === 'two_day_selections') {
       const tdy = (studioState.feed.todayCandidates || []).filter(c => c.hasVerifiedOdds).slice(0, 4);
       const tmr = (studioState.feed.tomorrowCandidates || []).filter(c => c.hasVerifiedOdds).slice(0, 4);
@@ -1212,6 +1648,7 @@
         includeLive: '1',
         limit: '150'
       });
+      if (studioState.baseDate) params.set('baseDate', studioState.baseDate);
       if (studioState.dateFrom) params.set('dateFrom', studioState.dateFrom);
       if (studioState.dateTo) params.set('dateTo', studioState.dateTo);
       if (studioState.search) params.set('search', studioState.search);
@@ -1240,6 +1677,7 @@
     } finally {
       studioState.loading = false;
       paintStudio();
+      triggerCrestPreloadForSelections();
     }
   }
 
@@ -1306,6 +1744,7 @@
       headline: studioState.headline,
       subtitle: studioState.subtitle,
       timezone: studioState.timezone,
+      baseDate: studioState.baseDate || '',
       dimensions: studioState.dimensions,
       themeId: studioState.themeId,
       showOdds: studioState.showOdds,
@@ -1314,6 +1753,8 @@
       showCompetitionBranding: studioState.showCompetitionBranding,
       todayIso: studioState.feed && studioState.feed.todayIso,
       tomorrowIso: studioState.feed && studioState.feed.tomorrowIso,
+      nextTomorrowIso: studioState.feed && studioState.feed.nextTomorrowIso,
+      inlineCrestMap: studioState.inlineCrestMap,
       selections: studioState.selections
     });
 
@@ -1360,8 +1801,8 @@
             <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${(studioState.feed && studioState.feed.totalFutureInLedger) || 0} <span style="font-size:0.72rem; color:#60a5fa; font-weight:700;">No End Date</span></div>
           </div>
           <div style="background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.35); border-radius: 12px; padding: 10px 14px;">
-            <div style="font-size: 0.7rem; color: #fde68a; font-weight: 800; letter-spacing: 0.6px;">TODAY / TOMORROW</div>
-            <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${counts.today || 0} / ${counts.tomorrow || 0} <span style="font-size:0.72rem; color:#fbbf24; font-weight:700;">(${counts.withVerifiedOdds || 0} w/ Odds)</span></div>
+            <div style="font-size: 0.7rem; color: #fde68a; font-weight: 800; letter-spacing: 0.6px;">TODAY / TOMORROW / NEXT</div>
+            <div style="font-size: 1.25rem; font-weight: 900; color: #fff;">${counts.today || 0} / ${counts.tomorrow || 0} / ${counts.nextTomorrow || 0} <span style="font-size:0.72rem; color:#fbbf24; font-weight:700;">(${counts.withVerifiedOdds || 0} w/ Odds)</span></div>
           </div>
           <div style="background: rgba(139,92,246,0.12); border: 1px solid rgba(139,92,246,0.38); border-radius: 12px; padding: 10px 14px;">
             <div style="font-size: 0.7rem; color: #d8b4fe; font-weight: 800; letter-spacing: 0.6px;">CONNECTED CHANNELS</div>
@@ -1387,7 +1828,7 @@
               <div style="font-size: 0.78rem; font-weight: 900; color: #38bdf8; letter-spacing: 0.8px; margin-bottom: 10px;">1. GRAPHIC FORMAT, SOURCE &amp; DIMENSIONS</div>
               <div style="display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px;">
                 <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; min-width:0;">
-                  Graphic Template (12 Formats)
+                  Graphic Template (13 Formats)
                   <select data-ms-field="template" style="width:100%; box-sizing:border-box; background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.78rem;">
                     ${MEDIA_STUDIO_TEMPLATES.map(t => `<option value="${t.id}" ${studioState.template === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
                   </select>
@@ -1464,9 +1905,10 @@
                 <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
                   Rolling Future Horizon
                   <select data-ms-field="horizon" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                    <option value="three_day" ${studioState.horizon === 'three_day' ? 'selected' : ''}>Today + Tomorrow + Next Tomorrow (3-Day)</option>
+                    <option value="two_day" ${studioState.horizon === 'two_day' ? 'selected' : ''}>Today + Tomorrow (2-Day)</option>
                     <option value="today" ${studioState.horizon === 'today' ? 'selected' : ''}>Today</option>
                     <option value="tomorrow" ${studioState.horizon === 'tomorrow' ? 'selected' : ''}>Tomorrow</option>
-                    <option value="two_day" ${studioState.horizon === 'two_day' ? 'selected' : ''}>Today + Tomorrow (2-Day)</option>
                     <option value="7d" ${studioState.horizon === '7d' ? 'selected' : ''}>Next 7 Days</option>
                     <option value="14d" ${studioState.horizon === '14d' ? 'selected' : ''}>Next 14 Days</option>
                     <option value="30d" ${studioState.horizon === '30d' ? 'selected' : ''}>Next 30 Days</option>
@@ -1476,8 +1918,12 @@
                   </select>
                 </label>
                 <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
+                  Anchor Matchday Date (Optional)
+                  <input type="date" data-ms-field="baseDate" value="${escHtml(studioState.baseDate)}" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px 10px; font-size:0.78rem;" />
+                </label>
+                <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; grid-column: span 2;">
                   Search Teams / League
-                  <input type="text" data-ms-field="search" value="${escHtml(studioState.search)}" placeholder="e.g. Arsenal, Serie A..." style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px 10px; font-size:0.78rem;" />
+                  <input type="text" data-ms-field="search" value="${escHtml(studioState.search)}" placeholder="e.g. Arsenal, Lazio, Serie A..." style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px 10px; font-size:0.78rem;" />
                 </label>
               </div>
             </div>
@@ -1734,13 +2180,14 @@
             studioState.headline = tpl.defaultHeadline;
             studioState.subtitle = tpl.defaultSubtitle;
             studioState.horizon = tpl.defaultHorizon;
+            if (tpl.defaultDimensions) studioState.dimensions = tpl.defaultDimensions;
           }
           refreshStudioFeed(true);
           return;
         }
-        if (['source', 'kbSource', 'country', 'competition', 'market', 'horizon', 'timezone', 'search'].includes(field)) {
+        if (['source', 'kbSource', 'country', 'competition', 'market', 'horizon', 'timezone', 'baseDate', 'search'].includes(field)) {
           if (field === 'country') studioState.competition = 'all';
-          refreshStudioFeed(field === 'source' || field === 'competition' || field === 'country');
+          refreshStudioFeed(field === 'source' || field === 'competition' || field === 'country' || field === 'baseDate' || field === 'timezone');
           return;
         }
         paintStudio();
@@ -1809,6 +2256,7 @@
           studioState.selections.push(built);
           studioState.captions = buildLocalCaptionsFallback();
           paintStudio();
+          triggerCrestPreloadForSelections();
         }
       });
     });
@@ -1874,7 +2322,7 @@
     };
 
     onAct('refresh-feed', () => refreshStudioFeed(false));
-    onAct('autofill-slate', () => { autoPopulateInitialSlate(); studioState.captions = buildLocalCaptionsFallback(); paintStudio(); });
+    onAct('autofill-slate', () => { autoPopulateInitialSlate(); studioState.captions = buildLocalCaptionsFallback(); paintStudio(); triggerCrestPreloadForSelections(); });
     onAct('clear-slate', () => { studioState.selections = []; paintStudio(); });
     onAct('prev-page', () => { studioState.activePageIdx = Math.max(0, studioState.activePageIdx - 1); paintStudio(); });
     onAct('next-page', () => { studioState.activePageIdx = Math.min(renderOut.pages.length - 1, studioState.activePageIdx + 1); paintStudio(); });
@@ -1887,19 +2335,49 @@
       } catch (e) {}
     });
 
-    onAct('download-svg', () => {
-      const filename = `deeppredictbet_${studioState.template}_slide${currentPage.pageNumber}.svg`;
-      triggerDownload(svgToUtf8DataUrl(currentPage.svg), filename);
-      studioState.notice = `Downloaded ${filename} (${currentPage.width}×${currentPage.height}).`;
+    const ensureFreshCrestPage = async () => {
+      try {
+        const loaded = await preloadOfficialCrests(studioState.selections);
+        if (loaded && Object.keys(loaded).length > 0) {
+          studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...loaded };
+        }
+      } catch (e) {}
+      const fresh = renderStudioGraphicPages({
+        template: studioState.template,
+        headline: studioState.headline,
+        subtitle: studioState.subtitle,
+        timezone: studioState.timezone,
+        baseDate: studioState.baseDate || '',
+        dimensions: studioState.dimensions,
+        themeId: studioState.themeId,
+        showOdds: studioState.showOdds,
+        showProbability: studioState.showProbability,
+        showTotalOdds: studioState.showTotalOdds,
+        showCompetitionBranding: studioState.showCompetitionBranding,
+        todayIso: studioState.feed && studioState.feed.todayIso,
+        tomorrowIso: studioState.feed && studioState.feed.tomorrowIso,
+        nextTomorrowIso: studioState.feed && studioState.feed.nextTomorrowIso,
+        inlineCrestMap: studioState.inlineCrestMap,
+        selections: studioState.selections
+      });
+      return fresh.pages[studioState.activePageIdx] || fresh.pages[0] || currentPage;
+    };
+
+    onAct('download-svg', async () => {
+      const targetPage = await ensureFreshCrestPage();
+      const filename = `deeppredictbet_${studioState.template}_slide${targetPage.pageNumber}.svg`;
+      triggerDownload(svgToUtf8DataUrl(targetPage.svg), filename);
+      studioState.notice = `Downloaded ${filename} (${targetPage.width}×${targetPage.height} with official club crests).`;
       paintStudio();
     });
 
     onAct('download-png', async () => {
       try {
-        const pngDataUrl = await exportSvgToPngDataUrl(currentPage.svg, currentPage.width, currentPage.height);
-        const filename = `deeppredictbet_${studioState.template}_slide${currentPage.pageNumber}.png`;
+        const targetPage = await ensureFreshCrestPage();
+        const pngDataUrl = await exportSvgToPngDataUrl(targetPage.svg, targetPage.width, targetPage.height);
+        const filename = `deeppredictbet_${studioState.template}_slide${targetPage.pageNumber}.png`;
         triggerDownload(pngDataUrl, filename);
-        studioState.notice = `Downloaded ${filename} (${currentPage.width}×${currentPage.height}px PNG).`;
+        studioState.notice = `Downloaded ${filename} (${targetPage.width}×${targetPage.height}px PNG with official club crests).`;
       } catch (err) {
         studioState.error = `PNG export failed: ${err.message}`;
       }
@@ -1940,8 +2418,9 @@
 
     onAct('publish-now', async () => {
       try {
+        const targetPage = await ensureFreshCrestPage();
         let pngDataUrl = '';
-        try { pngDataUrl = await exportSvgToPngDataUrl(currentPage.svg, currentPage.width, currentPage.height); } catch (e) { pngDataUrl = svgToUtf8DataUrl(currentPage.svg); }
+        try { pngDataUrl = await exportSvgToPngDataUrl(targetPage.svg, targetPage.width, targetPage.height); } catch (e) { pngDataUrl = svgToUtf8DataUrl(targetPage.svg); }
         const res = await fetch('/api/admin/media-studio', {
           method: 'POST',
           headers: getAdminHeaders(),
@@ -2097,9 +2576,13 @@
       studioState.drafts = options.initialFeed.drafts || [];
       studioState.schedule = options.initialFeed.schedule || [];
       studioState.history = options.initialFeed.history || [];
+      if (options.inlineCrestMap && typeof options.inlineCrestMap === 'object') {
+        studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...options.inlineCrestMap };
+      }
       autoPopulateInitialSlate();
       studioState.captions = buildLocalCaptionsFallback();
       paintStudio();
+      if (!options.skipCrestPreload) triggerCrestPreloadForSelections();
       return;
     }
     paintStudio();
@@ -2108,9 +2591,14 @@
 
   // Export cleanly on window / module
   const api = {
+    OFFICIAL_BRAND_COLORS,
     MEDIA_STUDIO_TEMPLATES,
     EXPORT_DIMENSIONS,
     TIMEZONE_OPTIONS,
+    shiftIsoDateClient,
+    validateOfficialClubCrestClient,
+    resolveOfficialClubCrestUrl,
+    preloadOfficialCrests,
     computeDailyCombinedOddsClient,
     renderStudioGraphicPages,
     exportSvgToPngDataUrl,
