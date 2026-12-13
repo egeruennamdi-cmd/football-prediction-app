@@ -688,19 +688,29 @@
       <!-- Top Official Three-Colour Brand Accent Strip (Royal Green / Royal Blue / Royal Red) -->
       <rect x="0" y="0" width="${W}" height="6" fill="url(#dpOfficialTriBar)" />
 
-      <!-- Official DeepPredictBet Brand Emblem + Three-Colour Wordmark -->
-      <g transform="translate(${padX}, ${badgeY})">
-        <rect x="0" y="0" width="46" height="46" rx="12" fill="#0b152b" stroke="url(#dpOfficialTriBar)" stroke-width="2" />
-        <rect x="7" y="37" width="10" height="3.5" rx="1.75" fill="${OFFICIAL_BRAND_COLORS.DEEP}" />
-        <rect x="18" y="37" width="10" height="3.5" rx="1.75" fill="${OFFICIAL_BRAND_COLORS.PREDICT}" />
-        <rect x="29" y="37" width="10" height="3.5" rx="1.75" fill="${OFFICIAL_BRAND_COLORS.BET}" />
-        <text x="23" y="29" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18" letter-spacing="0.4"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">D</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">P</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">B</tspan></text>
-
-        <!-- High-contrast dark glass backing behind wordmark so official Royal Green/Blue/Red pop crisply -->
-        <rect x="56" y="0" width="268" height="29" rx="7" fill="rgba(255,255,255,0.04)" />
-        <text x="62" y="23" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="25" letter-spacing="1.1"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">DEEP</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">PREDICT</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">BET</tspan></text>
-        <text x="62" y="42" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11.5" letter-spacing="2">MATCH &amp; MARKET INTELLIGENCE STUDIO</text>
-      </g>
+      <!-- Master DeepPredictBet Brand Header Lockup (Compact Tri-Colour Emblem + Approved 3D Master Logo) -->
+      ${(() => {
+        const brand = root.DeepPredictTemplateBrand || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictTemplateBrand : null);
+        if (brand && typeof brand.renderHeaderBrandLockupSvg === 'function') {
+          return brand.renderHeaderBrandLockupSvg(padX, badgeY, {
+            emblemSize: 46,
+            subtitle: 'MATCH & MARKET INTELLIGENCE STUDIO',
+            subtitleColor: '#cbd5e1',
+            uniqueId: 'msHdr'
+          });
+        }
+        return `
+          <g transform="translate(${padX}, ${badgeY})" data-brand-standard="deeppredictbet-master-v1" data-brand-placement="header-lockup">
+            <circle cx="23" cy="23" r="21.5" fill="#070f23" stroke="url(#dpOfficialTriBar)" stroke-width="2.8" />
+            <text x="22.5" y="28.5" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-style="italic" font-size="16" letter-spacing="-0.4"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">D</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">P</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">B</tspan></text>
+            <rect x="11" y="33.5" width="8" height="2.6" rx="1.3" fill="${OFFICIAL_BRAND_COLORS.DEEP}" />
+            <rect x="19.5" y="33.5" width="8" height="2.6" rx="1.3" fill="${OFFICIAL_BRAND_COLORS.PREDICT}" />
+            <rect x="28" y="33.5" width="8" height="2.6" rx="1.3" fill="${OFFICIAL_BRAND_COLORS.BET}" />
+            <text x="58" y="24" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-style="italic" font-size="25" letter-spacing="0.8"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">DEEP</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">PREDICT</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">BET</tspan></text>
+            <text x="58" y="42" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="11.5" letter-spacing="1.9">MATCH &amp; MARKET INTELLIGENCE STUDIO</text>
+          </g>
+        `;
+      })()}
 
       <!-- Right Status Pills (Timezone + Provenance) -->
       <g>
@@ -728,16 +738,29 @@
     const isWide = W >= 1600;
     const padX = isWide ? 64 : 44;
     const footerY = H - 90;
+    const brand = root.DeepPredictTemplateBrand || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictTemplateBrand : null);
+    const footerLeftLockup = brand && typeof brand.renderFooterBrandLockupSvg === 'function'
+      ? brand.renderFooterBrandLockupSvg(padX + 18, footerY + 17, {
+          emblemSize: 26,
+          fontSize: 18.5,
+          suffix: '.COM',
+          suffixFill: '#e2e8f0',
+          uniqueId: `msFtr_${pageIndex || 0}`
+        })
+      : `<text x="${padX + 22}" y="${footerY + 39}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18.5" letter-spacing="0.9"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">DEEP</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">PREDICT</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">BET</tspan><tspan fill="#e2e8f0">.COM</tspan></text>`;
+    const handleTspans = brand && typeof brand.renderBrandedHandleTspans === 'function'
+      ? brand.renderBrandedHandleTspans('TELEGRAM • X • IG • FB • ', '', '#e2e8f0')
+      : `<tspan fill="#e2e8f0">TELEGRAM • X • IG • FB • @</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">DEEP</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">PREDICT</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">BET</tspan>`;
 
     return `
-      <g>
+      <g data-brand-standard="deeppredictbet-master-v1" data-brand-placement="footer-bar">
         <line x1="${padX}" y1="${footerY}" x2="${W - padX}" y2="${footerY}" stroke="rgba(148,163,184,0.22)" stroke-width="1.5" />
         <rect x="${padX}" y="${footerY + 12}" width="${W - padX * 2}" height="58" rx="14" fill="rgba(6,13,28,0.92)" stroke="rgba(56,189,248,0.24)" stroke-width="1.2" />
 
-        <text x="${padX + 22}" y="${footerY + 39}" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-size="18.5" letter-spacing="0.9"><tspan fill="${OFFICIAL_BRAND_COLORS.DEEP}">DEEP</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.PREDICT}">PREDICT</tspan><tspan fill="${OFFICIAL_BRAND_COLORS.BET}">BET</tspan><tspan fill="#e2e8f0">.COM</tspan></text>
-        <text x="${padX + 22}" y="${footerY + 59}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="600" font-size="12">18+ | Gamble Responsibly • Statistical analysis &amp; verified schedules only — no outcomes guaranteed.</text>
+        ${footerLeftLockup}
+        <text x="${padX + 20}" y="${footerY + 60}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="600" font-size="11.5">18+ | Gamble Responsibly • Statistical analysis &amp; verified schedules only — no outcomes guaranteed.</text>
 
-        <text x="${W - padX - 22}" y="${footerY + 40}" text-anchor="end" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">TELEGRAM • X • IG • FB • @DEEPPREDICTBET</text>
+        <text x="${W - padX - 22}" y="${footerY + 40}" text-anchor="end" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" font-size="13">${handleTspans}</text>
         <text x="${W - padX - 22}" y="${footerY + 58}" text-anchor="end" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="700" font-size="11">${totalPages > 1 ? `SLIDE ${pageIndex + 1} OF ${totalPages} • ` : ''}VERIFIED PROVIDER DATA</text>
       </g>
     `;
@@ -1345,7 +1368,7 @@
   }
 
   function wrapSvgDocument(W, H, theme, innerSvg) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <defs>
     <linearGradient id="dpBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${theme.bgStart}" />

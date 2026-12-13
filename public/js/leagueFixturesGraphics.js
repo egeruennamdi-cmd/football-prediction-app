@@ -786,19 +786,25 @@
   }
 
   function renderBrandShieldSvg(x, y, size) {
+    const brand = root.DeepPredictTemplateBrand || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictTemplateBrand : null);
+    if (brand && typeof brand.renderCompactBrandEmblemSvg === 'function') {
+      return brand.renderCompactBrandEmblemSvg(x, y, size, 'fxEmb');
+    }
     const s = size / 48;
     return `
-      <g transform="translate(${x}, ${y}) scale(${s.toFixed(3)})">
+      <g transform="translate(${x}, ${y}) scale(${s.toFixed(3)})" data-brand-standard="deeppredictbet-master-v1" data-brand-asset="compact-emblem">
         <defs>
           <linearGradient id="dpFixShieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#10b981"/>
-            <stop offset="50%" stop-color="#2563eb"/>
-            <stop offset="100%" stop-color="#ef4444"/>
+            <stop offset="0%" stop-color="#16A34A"/>
+            <stop offset="50%" stop-color="#2563EB"/>
+            <stop offset="100%" stop-color="#DC2626"/>
           </linearGradient>
         </defs>
-        <path d="M24 2 L44 10 V24 C44 35.5 35.5 43.8 24 47 C12.5 43.8 4 35.5 4 24 V10 Z" fill="#0b1325" stroke="url(#dpFixShieldGrad)" stroke-width="3"/>
-        <path d="M16 15 H25 C31 15 34.5 18.4 34.5 24 C34.5 29.6 31 33 25 33 H16 Z" fill="none" stroke="#38bdf8" stroke-width="3.2"/>
-        <circle cx="23.5" cy="24" r="3.4" fill="#10b981"/>
+        <circle cx="24" cy="24" r="22.5" fill="#070f23" stroke="url(#dpFixShieldGrad)" stroke-width="3"/>
+        <text x="23.5" y="29.5" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="900" font-style="italic" font-size="16.5" letter-spacing="-0.4"><tspan fill="#16A34A">D</tspan><tspan fill="#2563EB">P</tspan><tspan fill="#DC2626">B</tspan></text>
+        <rect x="11" y="34.5" width="8.5" height="2.8" rx="1.4" fill="#16A34A"/>
+        <rect x="20" y="34.5" width="8.5" height="2.8" rx="1.4" fill="#2563EB"/>
+        <rect x="29" y="34.5" width="8.5" height="2.8" rx="1.4" fill="#DC2626"/>
       </g>
     `;
   }
@@ -957,9 +963,9 @@
             <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
           </radialGradient>
           <linearGradient id="dpFixTriBar" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#10b981"/>
-            <stop offset="50%" stop-color="#38bdf8"/>
-            <stop offset="100%" stop-color="#ef4444"/>
+            <stop offset="0%" stop-color="#16A34A"/>
+            <stop offset="50%" stop-color="#2563EB"/>
+            <stop offset="100%" stop-color="#DC2626"/>
           </linearGradient>
           <linearGradient id="dpFixTimePill" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="${accentMeta.accent}" stop-opacity="0.35"/>
@@ -976,18 +982,26 @@
         <rect x="0" y="0" width="${W}" height="7" fill="url(#dpFixTriBar)"/>
       `;
 
-      // Header Row: DeepPredictBet Brand + Competition Badge + Timezone / Page Pill
-      svgBody += renderBrandShieldSvg(padX, headerTop, 46);
+      // Header Row: Master DeepPredictBet Brand + Competition Badge + Timezone / Page Pill
+      const brandApi = root.DeepPredictTemplateBrand || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictTemplateBrand : null);
+      svgBody += brandApi && typeof brandApi.renderHeaderBrandLockupSvg === 'function'
+        ? brandApi.renderHeaderBrandLockupSvg(padX, headerTop, {
+            emblemSize: 46,
+            subtitle: 'VERIFIED FIXTURE SCHEDULE STUDIO',
+            subtitleColor: '#94a3b8',
+            uniqueId: `fxHdr_${pageNum}`
+          })
+        : `${renderBrandShieldSvg(padX, headerTop, 46)}
+          <g data-brand-standard="deeppredictbet-master-v1" data-brand-placement="header-lockup">
+            <text x="${padX + 58}" y="${headerTop + 25}" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="25" font-weight="900" font-style="italic" letter-spacing="0.8"><tspan fill="#16A34A">DEEP</tspan><tspan fill="#2563EB">PREDICT</tspan><tspan fill="#DC2626">BET</tspan></text>
+            <text x="${padX + 58}" y="${headerTop + 43}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="800" letter-spacing="1.9">VERIFIED FIXTURE SCHEDULE STUDIO</text>
+          </g>`;
       const compLogoKey = '__COMP_LOGO__';
       const inlineCompLogo = crestMap && crestMap[compLogoKey];
       svgBody += `
-        <text x="${padX + 60}" y="${headerTop + 25}" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="25" font-weight="900" letter-spacing="1.2">
-          <tspan fill="#10b981">DEEP</tspan><tspan fill="#38bdf8">PREDICT</tspan><tspan fill="#ef4444">BET</tspan>
-        </text>
-        <text x="${padX + 60}" y="${headerTop + 43}" fill="#94a3b8" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="2.2">VERIFIED FIXTURE SCHEDULE STUDIO</text>
         ${inlineCompLogo && /^data:image\//i.test(inlineCompLogo) ? `
           <rect x="${W / 2 - 25}" y="${headerTop}" width="50" height="50" rx="12" fill="rgba(255,255,255,0.94)" stroke="${accentMeta.accent}" stroke-width="2"/>
-          <image href="${escapeXml(inlineCompLogo)}" x="${W / 2 - 20}" y="${headerTop + 5}" width="40" height="40" preserveAspectRatio="xMidYMid meet"/>
+          <image href="${escapeXml(inlineCompLogo)}" xlink:href="${escapeXml(inlineCompLogo)}" x="${W / 2 - 20}" y="${headerTop + 5}" width="40" height="40" preserveAspectRatio="xMidYMid meet"/>
         ` : ''}
 
         <!-- Timezone & Page Pill (Top Right) -->
@@ -1148,19 +1162,27 @@
         }
       }
 
-      // Branded DeepPredictBet Footer with Explicit Timezone & Page Numbering
+      // Branded DeepPredictBet Footer with Standardised Master Identity, Explicit Timezone & Page Numbering
       const footerY = H - footerH;
+      const fxFooterLeft = brandApi && typeof brandApi.renderFooterBrandLockupSvg === 'function'
+        ? brandApi.renderFooterBrandLockupSvg(padX, footerY + 40, { emblemSize: 26, fontSize: 19, suffix: '.COM/RESULTS', suffixFill: '#e2e8f0', uniqueId: `fxFtr_${pageNum}` })
+        : `<text x="${padX}" y="${footerY + 62}" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="19" font-weight="900" letter-spacing="0.8"><tspan fill="#16A34A">DEEP</tspan><tspan fill="#2563EB">PREDICT</tspan><tspan fill="#DC2626">BET</tspan><tspan fill="#e2e8f0">.COM/RESULTS</tspan></text>`;
+      const fxHandleTspans = brandApi && typeof brandApi.renderBrandedHandleTspans === 'function'
+        ? brandApi.renderBrandedHandleTspans('', ' · t.me/DeepPredictBetFree', '#cbd5e1')
+        : `<tspan fill="#cbd5e1">@</tspan><tspan fill="#16A34A">DEEP</tspan><tspan fill="#2563EB">PREDICT</tspan><tspan fill="#DC2626">BET</tspan><tspan fill="#cbd5e1"> · t.me/DeepPredictBetFree</tspan>`;
       svgBody += `
-        <rect x="0" y="${footerY}" width="${W}" height="${footerH}" fill="rgba(5,10,22,0.96)"/>
-        <rect x="0" y="${footerY}" width="${W}" height="3" fill="url(#dpFixTriBar)"/>
-        <text x="${padX}" y="${footerY + 34}" fill="#7dd3fc" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" letter-spacing="1">🕒 ALL KICKOFF TIMES SHOWN IN ${escapeXml(tzLabel.toUpperCase())}${totalPages > 1 ? ` · PAGE ${pageNum} OF ${totalPages}` : ''}</text>
-        <text x="${padX}" y="${footerY + 64}" fill="#ffffff" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="20" font-weight="900">🌐 deeppredictbet.com/results</text>
-        <text x="${padX}" y="${footerY + 86}" fill="#94a3b8" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">AI Football Intelligence · Verified Upcoming Fixtures &amp; Full-Time Results · 18+</text>
-        <text x="${W - padX}" y="${footerY + 52}" text-anchor="end" fill="#38bdf8" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="16" font-weight="800">@DeepPredictBet · t.me/DeepPredictBetFree</text>
-        <text x="${W - padX}" y="${footerY + 78}" text-anchor="end" fill="#64748b" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">${escapeXml(FIXTURE_TEMPLATES[templateId].name)} (${W}×${H})</text>
+        <g data-brand-standard="deeppredictbet-master-v1" data-brand-placement="footer-bar">
+          <rect x="0" y="${footerY}" width="${W}" height="${footerH}" fill="rgba(5,10,22,0.96)"/>
+          <rect x="0" y="${footerY}" width="${W}" height="3" fill="url(#dpFixTriBar)"/>
+          <text x="${padX}" y="${footerY + 28}" fill="#7dd3fc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12.5" font-weight="800" letter-spacing="1">🕒 ALL KICKOFF TIMES SHOWN IN ${escapeXml(tzLabel.toUpperCase())}${totalPages > 1 ? ` · PAGE ${pageNum} OF ${totalPages}` : ''}</text>
+          ${fxFooterLeft}
+          <text x="${padX}" y="${footerY + 89}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="700">deeppredictbet.com/results · AI Football Intelligence · Verified Upcoming Fixtures &amp; Results · 18+</text>
+          <text x="${W - padX}" y="${footerY + 56}" text-anchor="end" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="800">${fxHandleTspans}</text>
+          <text x="${W - padX}" y="${footerY + 82}" text-anchor="end" fill="#64748b" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700">${escapeXml(FIXTURE_TEMPLATES[templateId].name)} (${W}×${H})</text>
+        </g>
       `;
 
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXml(headline)}">${svgBody}</svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXml(headline)}">${svgBody}</svg>`;
       return {
         pageNumber: pageNum,
         totalPages,
