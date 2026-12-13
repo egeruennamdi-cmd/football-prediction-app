@@ -1497,6 +1497,13 @@
    * If new markets are registered dynamically, they merge into the registry.
    */
   function getAuthoritativeMarketRegistry() {
+    const central = (typeof window !== 'undefined' && window.CentralMarketsRegistry)
+      || (typeof globalThis !== 'undefined' && globalThis.CentralMarketsRegistry)
+      || null;
+    if (central && typeof central.getAllMarkets === 'function') {
+      return central.getAllMarkets();
+    }
+
     const dynamic = (typeof window !== 'undefined' && window.DYNAMIC_CUSTOM_MARKETS) ||
                     (typeof globalThis !== 'undefined' && globalThis.DYNAMIC_CUSTOM_MARKETS) || [];
 
@@ -1880,8 +1887,9 @@
       const drawOdds = parseFloat(Math.max(2.65, (100 / Math.max(10, pDraw)) * 0.88).toFixed(2));
       const awayOdds = parseFloat(Math.max(1.20, (100 / Math.max(10, pAway)) * 0.88).toFixed(2));
 
-      // Build complete pool for all 78 canonical markets
-      p = CANONICAL_MARKET_REGISTRY.map((mkt, idx) => {
+      // Build complete pool from the live authoritative CentralMarketsRegistry (78+ canonical markets)
+      const liveRegistry = getAuthoritativeMarketRegistry();
+      p = liveRegistry.map((mkt, idx) => {
         let odds = 1.85;
         let conf = 70;
 
@@ -1903,6 +1911,7 @@
           case 'uoht15': odds = 2.45; conf = 58; break;
           case 'uoht25': odds = 5.20; conf = 34; break;
           case 'btts': odds = parseFloat((1.62 + (seed % 6) * 0.06).toFixed(2)); conf = 76; break;
+          case 'bttsno':
           case 'btts_no': odds = parseFloat((1.82 + (seed % 5) * 0.08).toFixed(2)); conf = 72; break;
           default:
             odds = parseFloat((1.40 + ((seed + idx * 7) % 18) * 0.10).toFixed(2));
@@ -1924,12 +1933,13 @@
     }
 
     // CRITICAL NORMALIZATION: Guarantee every item in the pool has a defined, non-empty, unique ID
+    const liveRegNorm = getAuthoritativeMarketRegistry();
     return p.map((item, idx) => {
-      const canon = CANONICAL_MARKET_REGISTRY.find(c =>
+      const canon = liveRegNorm.find(c =>
         (item.id && c.id === item.id) ||
         (item.tip && (c.tip === item.tip || c.name === item.tip)) ||
         (item.name && (c.name === item.name || c.tip === item.name))
-      ) || (idx < CANONICAL_MARKET_REGISTRY.length ? CANONICAL_MARKET_REGISTRY[idx] : null);
+      ) || (idx < liveRegNorm.length ? liveRegNorm[idx] : null);
 
       const stableId = (item.id && item.id !== 'undefined') ? item.id : (canon ? canon.id : `${item.category || 'mkt'}_${idx}`);
       const tip = item.tip || (canon ? canon.tip : 'Market Tip');
@@ -4760,13 +4770,28 @@
               </select>
             </div>
 
-            <!-- Markets Suite Filter -->
+            <!-- Markets Suite Filter (Shared CentralMarketsRegistry Single Source of Truth) -->
             <div>
-              <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #94a3b8; margin-bottom: 4px;">📊 MARKETS ▼ (16 CATS / 78 OPTS)</label>
-              <select id="tg-cc-market-select" onchange="window.TelegramPublisher.setMarketFilter(this.value)" style="width: 100%; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #ffffff; padding: 8px 10px; border-radius: 8px; font-size: 0.8rem;">
-                <option value="all" ${state.marketFilter === 'all' ? 'selected' : ''}>All Markets (${getAuthoritativeMarketRegistry().length})</option>
-                ${getAuthoritativeMarketRegistry().map(m => `<option value="${m.id}" ${state.marketFilter === m.id ? 'selected' : ''}>${m.icon} [${m.categoryLabel}] ${m.tip}</option>`).join('')}
-              </select>
+              ${(() => {
+                const central = (typeof window !== 'undefined' && window.CentralMarketsRegistry) || null;
+                const allMkts = getAuthoritativeMarketRegistry();
+                const catCount = central && typeof central.getCategories === 'function' ? central.getCategories().length : 16;
+                const optionsHtml = central && typeof central.buildGroupedSelectOptionsHtml === 'function'
+                  ? central.buildGroupedSelectOptionsHtml({
+                      selectedId: state.marketFilter,
+                      includeAllOption: true,
+                      allValue: 'all',
+                      allLabel: `All Markets (${allMkts.length})`
+                    })
+                  : `<option value="all" ${state.marketFilter === 'all' ? 'selected' : ''}>All Markets (${allMkts.length})</option>`
+                    + allMkts.map(m => `<option value="${m.id}" ${state.marketFilter === m.id ? 'selected' : ''}>${m.icon} [${m.categoryLabel}] ${m.tip}</option>`).join('');
+                return `
+                  <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #94a3b8; margin-bottom: 4px;">📊 MARKETS ▼ (${catCount} CATS / ${allMkts.length} OPTS)</label>
+                  <select id="tg-cc-market-select" onchange="window.TelegramPublisher.setMarketFilter(this.value)" style="width: 100%; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); color: #ffffff; padding: 8px 10px; border-radius: 8px; font-size: 0.8rem;">
+                    ${optionsHtml}
+                  </select>
+                `;
+              })()}
             </div>
 
             <!-- Competition Type Filter -->
@@ -16049,6 +16074,23 @@
     window.generateMatchCardFilename = generateMatchCardFilename;
     window.generateMatchCardCanvas = generateMatchCardCanvas;
     window.MATCH_CARD_FORMATS = MATCH_CARD_FORMATS;
+    window.addEventListener('deeppredict:markets-updated', () => {
+      const sel = document.getElementById('tg-cc-market-select');
+      const central = window.CentralMarketsRegistry;
+      if (sel && central && typeof central.buildGroupedSelectOptionsHtml === 'function') {
+        const allMkts = central.getAllMarkets();
+        sel.innerHTML = central.buildGroupedSelectOptionsHtml({
+          selectedId: state.marketFilter || 'all',
+          includeAllOption: true,
+          allValue: 'all',
+          allLabel: `All Markets (${allMkts.length})`
+        });
+        const lbl = sel.previousElementSibling;
+        if (lbl && lbl.tagName === 'LABEL') {
+          lbl.textContent = `📊 MARKETS ▼ (${central.getCategories().length} CATS / ${allMkts.length} OPTS)`;
+        }
+      }
+    });
   }
 
   return publicApi;

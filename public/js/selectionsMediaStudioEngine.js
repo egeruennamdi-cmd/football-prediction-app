@@ -1888,18 +1888,22 @@
                   </select>
                 </label>
                 <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
-                  Markets Directory Filter
-                  <select data-ms-field="market" style="background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
-                    <option value="all">All Verified Markets</option>
-                    <option value="match_result" ${studioState.market === 'match_result' ? 'selected' : ''}>Match Result (1X2)</option>
-                    <option value="double_chance" ${studioState.market === 'double_chance' ? 'selected' : ''}>Double Chance (1X / X2 / 12)</option>
-                    <option value="draw_no_bet" ${studioState.market === 'draw_no_bet' ? 'selected' : ''}>Draw No Bet</option>
-                    <option value="goals" ${studioState.market === 'goals' ? 'selected' : ''}>Over/Under Goals</option>
-                    <option value="btts" ${studioState.market === 'btts' ? 'selected' : ''}>Both Teams to Score</option>
-                    <option value="team_goals" ${studioState.market === 'team_goals' ? 'selected' : ''}>Team Goals</option>
-                    <option value="half_time" ${studioState.market === 'half_time' ? 'selected' : ''}>Half-Time Markets</option>
-                    <option value="handicap" ${studioState.market === 'handicap' ? 'selected' : ''}>Handicap Markets</option>
-                    ${marketCatalog.map(m => `<option value="${escHtml(m.id)}" ${studioState.market === m.id ? 'selected' : ''}>↳ ${escHtml(m.label)}</option>`).join('')}
+                  ${(() => {
+                    const cmr = root.CentralMarketsRegistry;
+                    const catsLen = cmr ? cmr.getCategories().length : 16;
+                    const mktsLen = cmr ? cmr.getAllMarkets().length : marketCatalog.length;
+                    return `Markets Directory (${catsLen} Cats / ${mktsLen} Opts)`;
+                  })()}
+                  <select data-ms-field="market" id="media-studio-market-select" style="width:100%; box-sizing:border-box; background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:7px; font-size:0.78rem;">
+                    ${root.CentralMarketsRegistry && typeof root.CentralMarketsRegistry.buildGroupedSelectOptionsHtml === 'function'
+                      ? root.CentralMarketsRegistry.buildGroupedSelectOptionsHtml({
+                          selectedId: studioState.market,
+                          includeAllOption: true,
+                          allValue: 'all',
+                          allLabel: `⭐ All Markets (${root.CentralMarketsRegistry.getAllMarkets().length})`,
+                          includeCategoryFilters: true
+                        })
+                      : `<option value="all">All Verified Markets</option>` + marketCatalog.map(m => `<option value="${escHtml(m.id)}" ${studioState.market === m.id ? 'selected' : ''}>↳ ${escHtml(m.label || m.tip || m.id)}</option>`).join('')}
                   </select>
                 </label>
                 <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1;">
@@ -1981,12 +1985,15 @@
                         </div>
                       </div>
                       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                        <span style="font-size:0.7rem; color:#94a3b8;">${escHtml(sel.competitionName)} &bull; ${escHtml(sel.dateIso)}</span>
-                        ${sel.availableMarkets && sel.availableMarkets.length > 0 ? `
-                          <select data-ms-market-idx="${idx}" style="background:#0b1325; color:#6ee7b7; border:1px solid rgba(16,185,129,0.4); border-radius:6px; padding:3px 7px; font-size:0.72rem; font-weight:700;">
-                            ${sel.availableMarkets.map(m => `<option value="${escHtml(m.marketId)}" ${sel.marketId === m.marketId ? 'selected' : ''}>${escHtml(m.label)} (@ ${Number(m.odds).toFixed(2)})</option>`).join('')}
-                          </select>
-                        ` : `<span style="font-size:0.7rem; color:#94a3b8; font-style:italic;">Provider odds unavailable</span>`}
+                        <span style="font-size:0.7rem; color:#94a3b8;">${escHtml(sel.competitionName)} &bull; ${escHtml(sel.dateIso)}${sel.marketUnavailable ? ' &bull; <span style="color:#fbbf24; font-weight:700;">Odds Unavailable</span>' : ''}</span>
+                        <select data-ms-market-idx="${idx}" aria-label="Select Market for ${escHtml(sel.homeTeam)} vs ${escHtml(sel.awayTeam)}" style="max-width:100%; background:#0b1325; color:${sel.marketUnavailable ? '#fde68a' : '#6ee7b7'}; border:1px solid ${sel.marketUnavailable ? 'rgba(245,158,11,0.5)' : 'rgba(16,185,129,0.4)'}; border-radius:6px; padding:3px 7px; font-size:0.72rem; font-weight:700;">
+                          ${root.CentralMarketsRegistry && typeof root.CentralMarketsRegistry.buildGroupedSelectOptionsHtml === 'function'
+                            ? root.CentralMarketsRegistry.buildGroupedSelectOptionsHtml({
+                                selectedId: sel.marketId || 'win1',
+                                fixture: sel
+                              })
+                            : (sel.availableMarkets || []).map(m => `<option value="${escHtml(m.marketId)}" ${sel.marketId === m.marketId ? 'selected' : ''}>${escHtml(m.label)} (@ ${Number(m.odds).toFixed(2)})</option>`).join('')}
+                        </select>
                       </div>
                     </div>
                   `).join('')}
@@ -2261,25 +2268,46 @@
       });
     });
 
-    // Per-selection market override (explicitly flags pick as MANUAL!)
+    // Per-selection market override (unified with CentralMarketsRegistry — NEVER invents unavailable odds!)
     studioContainerRef.querySelectorAll('[data-ms-market-idx]').forEach(sel => {
       sel.addEventListener('change', () => {
         const idx = parseInt(sel.getAttribute('data-ms-market-idx'), 10);
         const item = studioState.selections[idx];
         if (!item) return;
-        const m = (item.availableMarkets || []).find(x => x.marketId === sel.value);
-        if (m) {
-          item.marketId = m.marketId;
-          item.marketLabel = m.label;
-          item.marketShortLabel = m.shortLabel;
-          item.odds = m.odds;
-          item.oddsTimestamp = m.oddsTimestamp;
-          item.source = 'MANUAL';
-          item.sourceLabel = 'MANUAL SELECTION';
-          item.isManual = true;
-          studioState.captions = buildLocalCaptionsFallback();
-          paintStudio();
+        const chosenVal = sel.value;
+
+        // 1. Check exact fixture-available provider market first (handles explicit sub-outcomes like dnb_home, dnb_away, uo25_under)
+        const directAvail = (item.availableMarkets || []).find(
+          x => String(x.marketId || '').toLowerCase() === String(chosenVal || '').toLowerCase()
+        );
+
+        if (directAvail) {
+          item.marketId = directAvail.marketId;
+          item.marketLabel = directAvail.label;
+          item.marketShortLabel = directAvail.shortLabel;
+          item.odds = validOdds(directAvail.odds);
+          item.oddsProvider = directAvail.oddsProvider || item.oddsProvider || null;
+          item.oddsTimestamp = directAvail.oddsTimestamp || item.oddsTimestamp || null;
+          item.marketUnavailable = !item.odds;
+        } else if (root.CentralMarketsRegistry && typeof root.CentralMarketsRegistry.resolveFixtureMarketState === 'function') {
+          const st = root.CentralMarketsRegistry.resolveFixtureMarketState(chosenVal, item);
+          if (!st) return;
+          item.marketId = st.marketId;
+          item.marketLabel = st.label;
+          item.marketShortLabel = st.shortLabel;
+          item.odds = st.available ? st.odds : null; // STRICT: never fabricates unavailable odds!
+          item.oddsProvider = st.available ? st.oddsProvider : null;
+          item.oddsTimestamp = st.available ? st.oddsTimestamp : null;
+          item.marketUnavailable = !st.available;
+        } else {
+          return;
         }
+
+        item.source = 'MANUAL';
+        item.sourceLabel = 'MANUAL SELECTION';
+        item.isManual = true;
+        studioState.captions = buildLocalCaptionsFallback();
+        paintStudio();
       });
     });
 
@@ -2587,6 +2615,17 @@
     }
     paintStudio();
     refreshStudioFeed(true);
+  }
+
+  // Auto-refresh Media Studio dropdowns whenever the shared CentralMarketsRegistry changes dynamically
+  if (root.CentralMarketsRegistry && typeof root.CentralMarketsRegistry.subscribe === 'function') {
+    root.CentralMarketsRegistry.subscribe(() => {
+      if (studioContainerRef) paintStudio();
+    });
+  } else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('deeppredict:markets-updated', () => {
+      if (studioContainerRef) paintStudio();
+    });
   }
 
   // Export cleanly on window / module

@@ -140,47 +140,114 @@ export function shiftIsoDate(isoDate, deltaDays) {
 }
 
 // ============================================================================
-// 2. CENTRAL MARKET REGISTRY (SECTION 3 — SYNCHRONISED WITH MARKETS DIRECTORY)
+// 2. CENTRAL MARKET REGISTRY (SYNCHRONISED WITH MARKETS ▼ 16 CATS / 78 OPTS)
 // ============================================================================
 
 export const CENTRAL_MARKET_CATALOG = [
-  // MATCH RESULT (1X2)
-  { id: 'win1',        category: 'match_result',   categoryLabel: 'Match Result',        label: 'Home Win (1)',           shortLabel: 'Home Win',    providerField: 'home',       telegramKey: 'win1' },
-  { id: 'draw',        category: 'match_result',   categoryLabel: 'Match Result',        label: 'Draw (X)',               shortLabel: 'Draw',        providerField: 'draw',       telegramKey: 'draw' },
-  { id: 'win2',        category: 'match_result',   categoryLabel: 'Match Result',        label: 'Away Win (2)',           shortLabel: 'Away Win',    providerField: 'away',       telegramKey: 'win2' },
-  // DOUBLE CHANCE
-  { id: 'dc1x',        category: 'double_chance',  categoryLabel: 'Double Chance',       label: 'Double Chance 1X',       shortLabel: '1X',          providerField: 'dc1x',       telegramKey: 'dc1x' },
-  { id: 'dcx2',        category: 'double_chance',  categoryLabel: 'Double Chance',       label: 'Double Chance X2',       shortLabel: 'X2',          providerField: 'dcx2',       telegramKey: 'dcx2' },
-  { id: 'dc12',        category: 'double_chance',  categoryLabel: 'Double Chance',       label: 'Double Chance 12',       shortLabel: '12',          providerField: 'dc12',       telegramKey: 'dc12' },
-  // DRAW NO BET
-  { id: 'dnb_home',    category: 'draw_no_bet',    categoryLabel: 'Draw No Bet',         label: 'Draw No Bet: Home',      shortLabel: 'DNB 1',       providerField: 'dnbHome',    telegramKey: 'dnb' },
-  { id: 'dnb_away',    category: 'draw_no_bet',    categoryLabel: 'Draw No Bet',         label: 'Draw No Bet: Away',      shortLabel: 'DNB 2',       providerField: 'dnbAway',    telegramKey: 'dnb' },
-  // GOALS (OVER / UNDER)
-  { id: 'uo05_over',   category: 'goals',          categoryLabel: 'Over/Under Goals',    label: 'Over 0.5 Goals',         shortLabel: 'Over 0.5',    providerField: 'over05',     telegramKey: 'uo05' },
-  { id: 'uo15_over',   category: 'goals',          categoryLabel: 'Over/Under Goals',    label: 'Over 1.5 Goals',         shortLabel: 'Over 1.5',    providerField: 'over15',     telegramKey: 'uo15' },
-  { id: 'uo25_over',   category: 'goals',          categoryLabel: 'Over/Under Goals',    label: 'Over 2.5 Goals',         shortLabel: 'Over 2.5',    providerField: 'over25',     telegramKey: 'uo25' },
-  { id: 'uo35_over',   category: 'goals',          categoryLabel: 'Over/Under Goals',    label: 'Over 3.5 Goals',         shortLabel: 'Over 3.5',    providerField: 'over35',     telegramKey: 'uo35' },
-  { id: 'uo15_under',  category: 'goals',          categoryLabel: 'Over/Under Goals',    label: 'Under 1.5 Goals',        shortLabel: 'Under 1.5',   providerField: 'under15',    telegramKey: 'uo15' },
-  { id: 'uo25_under',  category: 'goals',          categoryLabel: 'Over/Under Goals',    label: 'Under 2.5 Goals',        shortLabel: 'Under 2.5',   providerField: 'under25',    telegramKey: 'uo25' },
-  { id: 'uo35_under',  category: 'goals',          categoryLabel: 'Over/Under Goals',    label: 'Under 3.5 Goals',        shortLabel: 'Under 3.5',   providerField: 'under35',    telegramKey: 'uo35' },
-  // BOTH TEAMS TO SCORE
-  { id: 'btts_yes',    category: 'btts',           categoryLabel: 'Both Teams to Score', label: 'BTTS: Yes',              shortLabel: 'BTTS Yes',    providerField: 'bttsYes',    telegramKey: 'btts' },
-  { id: 'btts_no',     category: 'btts',           categoryLabel: 'Both Teams to Score', label: 'BTTS: No',               shortLabel: 'BTTS No',     providerField: 'bttsNo',     telegramKey: 'bttsno' },
-  // TEAM GOALS
-  { id: 'ho05',        category: 'team_goals',     categoryLabel: 'Team Goals',          label: 'Home Team Over 0.5',     shortLabel: 'Home O0.5',   providerField: 'homeOver05', telegramKey: 'ho05' },
-  { id: 'ho15',        category: 'team_goals',     categoryLabel: 'Team Goals',          label: 'Home Team Over 1.5',     shortLabel: 'Home O1.5',   providerField: 'homeOver15', telegramKey: 'ho15' },
-  { id: 'ao05',        category: 'team_goals',     categoryLabel: 'Team Goals',          label: 'Away Team Over 0.5',     shortLabel: 'Away O0.5',   providerField: 'awayOver05', telegramKey: 'ao05' },
-  { id: 'ao15',        category: 'team_goals',     categoryLabel: 'Team Goals',          label: 'Away Team Over 1.5',     shortLabel: 'Away O1.5',   providerField: 'awayOver15', telegramKey: 'ao15' },
-  // HALF-TIME
-  { id: 'ht_home',     category: 'half_time',      categoryLabel: 'Half-Time',           label: 'Half-Time: Home Win',    shortLabel: 'HT 1',        providerField: 'htHome',     telegramKey: 'ht_home' },
-  { id: 'ht_draw',     category: 'half_time',      categoryLabel: 'Half-Time',           label: 'Half-Time: Draw',        shortLabel: 'HT X',        providerField: 'htDraw',     telegramKey: 'ht_draw' },
-  { id: 'ht_away',     category: 'half_time',      categoryLabel: 'Half-Time',           label: 'Half-Time: Away Win',    shortLabel: 'HT 2',        providerField: 'htAway',     telegramKey: 'ht_away' },
-  { id: 'ht_o05',      category: 'half_time',      categoryLabel: 'Half-Time',           label: '1st Half Over 0.5',      shortLabel: '1H O0.5',     providerField: 'htOver05',   telegramKey: 'uoht05' },
-  { id: 'ht_o15',      category: 'half_time',      categoryLabel: 'Half-Time',           label: '1st Half Over 1.5',      shortLabel: '1H O1.5',     providerField: 'htOver15',   telegramKey: 'uoht15' },
-  // HANDICAP
-  { id: 'ah_home',     category: 'handicap',       categoryLabel: 'Handicap',            label: 'Asian Handicap: Home',   shortLabel: 'AH Home',     providerField: 'ahHome',     telegramKey: 'ah05' },
-  { id: 'ah_away',     category: 'handicap',       categoryLabel: 'Handicap',            label: 'Asian Handicap: Away',   shortLabel: 'AH Away',     providerField: 'ahAway',     telegramKey: 'ah05' },
-  { id: 'eh_home',     category: 'handicap',       categoryLabel: 'Handicap',            label: 'European Handicap (-1)', shortLabel: 'EH -1',       providerField: 'ehHome',     telegramKey: 'eh1' }
+  // 1. MATCH RESULT (1X2) (3)
+  { id: 'win1',          category: 'match_result',  canonicalCategory: '1x2',          categoryLabel: '1X2 Tips',                      label: 'Home Win (1)',                   shortLabel: 'Home Win',    providerField: 'home',       telegramKey: 'win1',          aliases: ['1x2_home'] },
+  { id: 'draw',          category: 'match_result',  canonicalCategory: '1x2',          categoryLabel: '1X2 Tips',                      label: 'Draw (X)',                       shortLabel: 'Draw',        providerField: 'draw',       telegramKey: 'draw',          aliases: ['1x2_draw'] },
+  { id: 'win2',          category: 'match_result',  canonicalCategory: '1x2',          categoryLabel: '1X2 Tips',                      label: 'Away Win (2)',                   shortLabel: 'Away Win',    providerField: 'away',       telegramKey: 'win2',          aliases: ['1x2_away'] },
+  // 2. DOUBLE CHANCE (3)
+  { id: 'dc1x',          category: 'double_chance', canonicalCategory: 'doublechance', categoryLabel: 'Double Chance',                 label: 'Double Chance 1X',               shortLabel: '1X',          providerField: 'dc1x',       telegramKey: 'dc1x',          aliases: ['dc_1x'] },
+  { id: 'dc12',          category: 'double_chance', canonicalCategory: 'doublechance', categoryLabel: 'Double Chance',                 label: 'Double Chance 12',               shortLabel: '12',          providerField: 'dc12',       telegramKey: 'dc12',          aliases: ['dc_12'] },
+  { id: 'dcx2',          category: 'double_chance', canonicalCategory: 'doublechance', categoryLabel: 'Double Chance',                 label: 'Double Chance X2',               shortLabel: 'X2',          providerField: 'dcx2',       telegramKey: 'dcx2',          aliases: ['dc_x2'] },
+  // 3. DRAW NO BET (DNB)
+  { id: 'dnb',           category: 'draw_no_bet',   canonicalCategory: 'dnb',          categoryLabel: 'Draw No Bet (DNB)',             label: 'Draw No Bet (DNB)',              shortLabel: 'DNB',         providerField: 'dnbHome',    telegramKey: 'dnb',           aliases: ['draw_no_bet'] },
+  { id: 'dnb_home',      category: 'draw_no_bet',   canonicalCategory: 'dnb',          categoryLabel: 'Draw No Bet (DNB)',             label: 'Draw No Bet: Home',              shortLabel: 'DNB 1',       providerField: 'dnbHome',    telegramKey: 'dnb',           aliases: [] },
+  { id: 'dnb_away',      category: 'draw_no_bet',   canonicalCategory: 'dnb',          categoryLabel: 'Draw No Bet (DNB)',             label: 'Draw No Bet: Away',              shortLabel: 'DNB 2',       providerField: 'dnbAway',    telegramKey: 'dnb',           aliases: [] },
+  // 4. OVER/UNDER GOALS (FT)
+  { id: 'uo05_over',     category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Over 0.5 Goals',                 shortLabel: 'Over 0.5',    providerField: 'over05',     telegramKey: 'uo05',          aliases: ['uo05'] },
+  { id: 'uo15_over',     category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Over 1.5 Goals',                 shortLabel: 'Over 1.5',    providerField: 'over15',     telegramKey: 'uo15',          aliases: ['uo15'] },
+  { id: 'uo25_over',     category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Over 2.5 Goals',                 shortLabel: 'Over 2.5',    providerField: 'over25',     telegramKey: 'uo25',          aliases: ['uo25'] },
+  { id: 'uo35_over',     category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Over 3.5 Goals',                 shortLabel: 'Over 3.5',    providerField: 'over35',     telegramKey: 'uo35',          aliases: ['uo35'] },
+  { id: 'uo45',          category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Under/Over 4.5 Goals',           shortLabel: 'Over 4.5',    providerField: 'over45',     telegramKey: 'uo45',          aliases: ['uo45_over'] },
+  { id: 'uo55',          category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Under/Over 5.5 Goals',           shortLabel: 'Over 5.5',    providerField: 'over55',     telegramKey: 'uo55',          aliases: ['uo55_over'] },
+  { id: 'uo15_under',    category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Under 1.5 Goals',                shortLabel: 'Under 1.5',   providerField: 'under15',    telegramKey: 'uo15',          aliases: [] },
+  { id: 'uo25_under',    category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Under 2.5 Goals',                shortLabel: 'Under 2.5',   providerField: 'under25',    telegramKey: 'uo25',          aliases: [] },
+  { id: 'uo35_under',    category: 'goals',         canonicalCategory: 'overunder',    categoryLabel: 'Over/Under Goals',              label: 'Under 3.5 Goals',                shortLabel: 'Under 3.5',   providerField: 'under35',    telegramKey: 'uo35',          aliases: [] },
+  // 5. OVER/UNDER HT (3)
+  { id: 'uoht05',        category: 'half_time',     canonicalCategory: 'overunder_ht', categoryLabel: 'Over/Under HT',                 label: 'Under/Over HT: 0.5',             shortLabel: '1H O0.5',     providerField: 'htOver05',   telegramKey: 'uoht05',        aliases: ['ht_o05'] },
+  { id: 'uoht15',        category: 'half_time',     canonicalCategory: 'overunder_ht', categoryLabel: 'Over/Under HT',                 label: 'Under/Over HT: 1.5',             shortLabel: '1H O1.5',     providerField: 'htOver15',   telegramKey: 'uoht15',        aliases: ['ht_o15'] },
+  { id: 'uoht25',        category: 'half_time',     canonicalCategory: 'overunder_ht', categoryLabel: 'Over/Under HT',                 label: 'Under/Over HT: 2.5',             shortLabel: '1H O2.5',     providerField: 'htOver25',   telegramKey: 'uoht25',        aliases: ['ht_o25'] },
+  // 6. OVER/UNDER 2H (3)
+  { id: 'uo2h05',        category: 'half_time',     canonicalCategory: 'overunder_2h', categoryLabel: 'Over/Under 2H',                 label: 'Under/Over 2nd Half: 0.5',       shortLabel: '2H O0.5',     providerField: 'h2Over05',   telegramKey: 'uo2h05',        aliases: [] },
+  { id: 'uo2h15',        category: 'half_time',     canonicalCategory: 'overunder_2h', categoryLabel: 'Over/Under 2H',                 label: 'Under/Over 2nd Half: 1.5',       shortLabel: '2H O1.5',     providerField: 'h2Over15',   telegramKey: 'uo2h15',        aliases: [] },
+  { id: 'uo2h25',        category: 'half_time',     canonicalCategory: 'overunder_2h', categoryLabel: 'Over/Under 2H',                 label: 'Under/Over 2nd Half: 2.5',       shortLabel: '2H O2.5',     providerField: 'h2Over25',   telegramKey: 'uo2h25',        aliases: [] },
+  // 7. MULTI-GOALS & RANGES (7)
+  { id: 'mg12',          category: 'multigoals',    canonicalCategory: 'multigoals',   categoryLabel: 'Multi-Goals & Ranges',          label: 'Multi-Goals: 1-2 Goals',         shortLabel: 'MG 1-2',      providerField: 'mg12',       telegramKey: 'mg12',          aliases: [] },
+  { id: 'mg13',          category: 'multigoals',    canonicalCategory: 'multigoals',   categoryLabel: 'Multi-Goals & Ranges',          label: 'Multi-Goals: 1-3 Goals',         shortLabel: 'MG 1-3',      providerField: 'mg13',       telegramKey: 'mg13',          aliases: [] },
+  { id: 'mg23',          category: 'multigoals',    canonicalCategory: 'multigoals',   categoryLabel: 'Multi-Goals & Ranges',          label: 'Multi-Goals: 2-3 Goals',         shortLabel: 'MG 2-3',      providerField: 'mg23',       telegramKey: 'mg23',          aliases: [] },
+  { id: 'mg24',          category: 'multigoals',    canonicalCategory: 'multigoals',   categoryLabel: 'Multi-Goals & Ranges',          label: 'Multi-Goals: 2-4 Goals',         shortLabel: 'MG 2-4',      providerField: 'mg24',       telegramKey: 'mg24',          aliases: [] },
+  { id: 'mg25',          category: 'multigoals',    canonicalCategory: 'multigoals',   categoryLabel: 'Multi-Goals & Ranges',          label: 'Multi-Goals: 2-5 Goals',         shortLabel: 'MG 2-5',      providerField: 'mg25',       telegramKey: 'mg25',          aliases: [] },
+  { id: 'mg35',          category: 'multigoals',    canonicalCategory: 'multigoals',   categoryLabel: 'Multi-Goals & Ranges',          label: 'Multi-Goals: 3-5 Goals',         shortLabel: 'MG 3-5',      providerField: 'mg35',       telegramKey: 'mg35',          aliases: [] },
+  { id: 'mg46',          category: 'multigoals',    canonicalCategory: 'multigoals',   categoryLabel: 'Multi-Goals & Ranges',          label: 'Multi-Goals: 4-6 Goals',         shortLabel: 'MG 4-6',      providerField: 'mg46',       telegramKey: 'mg46',          aliases: [] },
+  // 8. EXACT GOALS (5)
+  { id: 'eg0',           category: 'exactgoals',    canonicalCategory: 'exactgoals',   categoryLabel: 'Exact Goals',                   label: 'Exact Goals: 0 Goals',           shortLabel: 'Exact 0',     providerField: 'eg0',        telegramKey: 'eg0',           aliases: [] },
+  { id: 'eg1',           category: 'exactgoals',    canonicalCategory: 'exactgoals',   categoryLabel: 'Exact Goals',                   label: 'Exact Goals: 1 Goal',            shortLabel: 'Exact 1',     providerField: 'eg1',        telegramKey: 'eg1',           aliases: [] },
+  { id: 'eg2',           category: 'exactgoals',    canonicalCategory: 'exactgoals',   categoryLabel: 'Exact Goals',                   label: 'Exact Goals: 2 Goals',           shortLabel: 'Exact 2',     providerField: 'eg2',        telegramKey: 'eg2',           aliases: [] },
+  { id: 'eg3',           category: 'exactgoals',    canonicalCategory: 'exactgoals',   categoryLabel: 'Exact Goals',                   label: 'Exact Goals: 3 Goals',           shortLabel: 'Exact 3',     providerField: 'eg3',        telegramKey: 'eg3',           aliases: [] },
+  { id: 'eg4',           category: 'exactgoals',    canonicalCategory: 'exactgoals',   categoryLabel: 'Exact Goals',                   label: 'Exact Goals: 4+ Goals',          shortLabel: 'Exact 4+',    providerField: 'eg4',        telegramKey: 'eg4',           aliases: [] },
+  // 9. BOTH TEAMS TO SCORE (BTTS) (5)
+  { id: 'btts_yes',      category: 'btts',          canonicalCategory: 'btts',         categoryLabel: 'Both Teams to Score (BTTS)',    label: 'BTTS / GG (Both Score)',         shortLabel: 'BTTS Yes',    providerField: 'bttsYes',    telegramKey: 'btts',          aliases: ['btts'] },
+  { id: 'btts_no',       category: 'btts',          canonicalCategory: 'btts',         categoryLabel: 'Both Teams to Score (BTTS)',    label: 'BTTS No / NG',                   shortLabel: 'BTTS No',     providerField: 'bttsNo',     telegramKey: 'bttsno',        aliases: ['bttsno'] },
+  { id: 'bttsht',        category: 'btts',          canonicalCategory: 'btts',         categoryLabel: 'Both Teams to Score (BTTS)',    label: 'BTTS - Half Time',               shortLabel: 'BTTS HT',     providerField: 'bttsHt',     telegramKey: 'bttsht',        aliases: [] },
+  { id: 'btts2h',        category: 'btts',          canonicalCategory: 'btts',         categoryLabel: 'Both Teams to Score (BTTS)',    label: 'BTTS - 2nd Half',                shortLabel: 'BTTS 2H',     providerField: 'btts2h',     telegramKey: 'btts2h',        aliases: [] },
+  { id: 'bttsboth',      category: 'btts',          canonicalCategory: 'btts',         categoryLabel: 'Both Teams to Score (BTTS)',    label: 'BTTS Both Halves',               shortLabel: 'BTTS Both',   providerField: 'bttsBoth',   telegramKey: 'bttsboth',      aliases: ['btts_both'] },
+  // 10. COMBOS (5)
+  { id: 'combo_1x2_o25', category: 'combo',         canonicalCategory: 'combo',        categoryLabel: 'Combos (1X2 + Goals / GG)',     label: '1X2 + Over 2.5 Combo',           shortLabel: '1X2 + O2.5',  providerField: 'combo1x2O25',telegramKey: 'combo_1x2_o25', aliases: ['combo_1x2_uo'] },
+  { id: 'combo_1x2_u25', category: 'combo',         canonicalCategory: 'combo',        categoryLabel: 'Combos (1X2 + Goals / GG)',     label: '1X2 + Under 2.5 Combo',          shortLabel: '1X2 + U2.5',  providerField: 'combo1x2U25',telegramKey: 'combo_1x2_u25', aliases: ['combo_1x2_under'] },
+  { id: 'combo_1x2_gg',  category: 'combo',         canonicalCategory: 'combo',        categoryLabel: 'Combos (1X2 + Goals / GG)',     label: '1X2 + GG Combo',                 shortLabel: '1X2 + GG',    providerField: 'combo1x2Gg', telegramKey: 'combo_1x2_gg',  aliases: [] },
+  { id: 'combo_dc_o25',  category: 'combo',         canonicalCategory: 'combo',        categoryLabel: 'Combos (1X2 + Goals / GG)',     label: 'Double Chance + Over 2.5',       shortLabel: 'DC + O2.5',   providerField: 'comboDcO25', telegramKey: 'combo_dc_o25',  aliases: ['combo_dc_uo'] },
+  { id: 'combo_dc_gg',   category: 'combo',         canonicalCategory: 'combo',        categoryLabel: 'Combos (1X2 + Goals / GG)',     label: 'Double Chance + GG',             shortLabel: 'DC + GG',     providerField: 'comboDcGg',  telegramKey: 'combo_dc_gg',   aliases: [] },
+  // 11. HT/FT (9)
+  { id: 'htft_11',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: 1/1 (Home/Home)',         shortLabel: 'HT/FT 1/1',   providerField: 'htft11',     telegramKey: 'htft_11',       aliases: [] },
+  { id: 'htft_x1',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: X/1 (Draw/Home)',         shortLabel: 'HT/FT X/1',   providerField: 'htftX1',     telegramKey: 'htft_x1',       aliases: [] },
+  { id: 'htft_21',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: 2/1 (Away/Home)',         shortLabel: 'HT/FT 2/1',   providerField: 'htft21',     telegramKey: 'htft_21',       aliases: [] },
+  { id: 'htft_1x',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: 1/X (Home/Draw)',         shortLabel: 'HT/FT 1/X',   providerField: 'htft1x',     telegramKey: 'htft_1x',       aliases: [] },
+  { id: 'htft_xx',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: X/X (Draw/Draw)',         shortLabel: 'HT/FT X/X',   providerField: 'htftXx',     telegramKey: 'htft_xx',       aliases: [] },
+  { id: 'htft_2x',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: 2/X (Away/Draw)',         shortLabel: 'HT/FT 2/X',   providerField: 'htft2x',     telegramKey: 'htft_2x',       aliases: [] },
+  { id: 'htft_12',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: 1/2 (Home/Away)',         shortLabel: 'HT/FT 1/2',   providerField: 'htft12',     telegramKey: 'htft_12',       aliases: [] },
+  { id: 'htft_x2',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: X/2 (Draw/Away)',         shortLabel: 'HT/FT X/2',   providerField: 'htftX2',     telegramKey: 'htft_x2',       aliases: [] },
+  { id: 'htft_22',       category: 'htft',          canonicalCategory: 'htft',         categoryLabel: 'HT / FT (Half Time/Full Time)', label: 'HT/FT: 2/2 (Away/Away)',         shortLabel: 'HT/FT 2/2',   providerField: 'htft22',     telegramKey: 'htft_22',       aliases: [] },
+  // 12. HALVES (2)
+  { id: 'weitherh',      category: 'halves',        canonicalCategory: 'halves',       categoryLabel: 'Halves',                        label: 'Win Either Half',                shortLabel: 'Win 1H/2H',   providerField: 'winEither',  telegramKey: 'weitherh',      aliases: ['wineither'] },
+  { id: 'wbothh',        category: 'halves',        canonicalCategory: 'halves',       categoryLabel: 'Halves',                        label: 'Win Both Halves',                shortLabel: 'Win Both H',  providerField: 'winBoth',    telegramKey: 'wbothh',        aliases: ['winboth'] },
+  // 13. TEAM GOALS & CLEAN SHEET (9)
+  { id: 'ho05',          category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Home Over 0.5 Goals',            shortLabel: 'Home O0.5',   providerField: 'homeOver05', telegramKey: 'ho05',          aliases: ['huo05'] },
+  { id: 'ho15',          category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Home Over 1.5 Goals',            shortLabel: 'Home O1.5',   providerField: 'homeOver15', telegramKey: 'ho15',          aliases: ['huo15'] },
+  { id: 'ao05',          category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Away Over 0.5 Goals',            shortLabel: 'Away O0.5',   providerField: 'awayOver05', telegramKey: 'ao05',          aliases: ['auo05'] },
+  { id: 'ao15',          category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Away Over 1.5 Goals',            shortLabel: 'Away O1.5',   providerField: 'awayOver15', telegramKey: 'ao15',          aliases: ['auo15'] },
+  { id: 'hcs',           category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Home Clean Sheet',               shortLabel: 'Home CS',     providerField: 'homeCs',     telegramKey: 'hcs',           aliases: [] },
+  { id: 'acs',           category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Away Clean Sheet',               shortLabel: 'Away CS',     providerField: 'awayCs',     telegramKey: 'acs',           aliases: [] },
+  { id: 'hwn',           category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Home Win to Nil',                shortLabel: 'Home W2N',    providerField: 'homeW2n',    telegramKey: 'hwn',           aliases: ['hw2n'] },
+  { id: 'awn',           category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'Away Win to Nil',                shortLabel: 'Away W2N',    providerField: 'awayW2n',    telegramKey: 'awn',           aliases: ['aw2n'] },
+  { id: 'fts',           category: 'team_goals',    canonicalCategory: 'teamspec',     categoryLabel: 'Team Goals & Clean Sheet',      label: 'First Team to Score',            shortLabel: '1st Goal',    providerField: 'firstGoal',  telegramKey: 'fts',           aliases: ['first_goal'] },
+  // 14. CORNERS TIPS (9)
+  { id: 'c65',           category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Total Corners: 6.5',             shortLabel: 'Corners 6.5', providerField: 'corners65',  telegramKey: 'c65',           aliases: [] },
+  { id: 'c75',           category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Total Corners: 7.5',             shortLabel: 'Corners 7.5', providerField: 'corners75',  telegramKey: 'c75',           aliases: [] },
+  { id: 'c85',           category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Total Corners: 8.5',             shortLabel: 'Corners 8.5', providerField: 'corners85',  telegramKey: 'c85',           aliases: [] },
+  { id: 'c95',           category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Total Corners: 9.5',             shortLabel: 'Corners 9.5', providerField: 'corners95',  telegramKey: 'c95',           aliases: [] },
+  { id: 'c105',          category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Total Corners: 10.5',            shortLabel: 'Corners 10.5',providerField: 'corners105', telegramKey: 'c105',          aliases: [] },
+  { id: 'c115',          category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Total Corners: 11.5',            shortLabel: 'Corners 11.5',providerField: 'corners115', telegramKey: 'c115',          aliases: [] },
+  { id: 'c125',          category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Total Corners: 12.5',            shortLabel: 'Corners 12.5',providerField: 'corners125', telegramKey: 'c125',          aliases: [] },
+  { id: 'cht45',         category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: '1st Half Corners: 4.5',          shortLabel: '1H Corn 4.5', providerField: 'cornersHt45',telegramKey: 'cht45',         aliases: ['c45ht'] },
+  { id: 'cmost',         category: 'corners',       canonicalCategory: 'corners',      categoryLabel: 'Corners Tips',                  label: 'Most Corners 1X2',               shortLabel: 'Most Corners',providerField: 'mostCorners',telegramKey: 'cmost',         aliases: ['c1x2'] },
+  // 15. CARDS & BOOKINGS (5)
+  { id: 'cards35',       category: 'cards',         canonicalCategory: 'cards',        categoryLabel: 'Cards & Bookings',              label: 'Total Cards: Over 3.5',          shortLabel: 'Cards 3.5',   providerField: 'cards35',    telegramKey: 'cards35',       aliases: [] },
+  { id: 'cards45',       category: 'cards',         canonicalCategory: 'cards',        categoryLabel: 'Cards & Bookings',              label: 'Total Cards: Over 4.5',          shortLabel: 'Cards 4.5',   providerField: 'cards45',    telegramKey: 'cards45',       aliases: [] },
+  { id: 'cards55',       category: 'cards',         canonicalCategory: 'cards',        categoryLabel: 'Cards & Bookings',              label: 'Total Cards: Over 5.5',          shortLabel: 'Cards 5.5',   providerField: 'cards55',    telegramKey: 'cards55',       aliases: [] },
+  { id: 'redcard',       category: 'cards',         canonicalCategory: 'cards',        categoryLabel: 'Cards & Bookings',              label: 'Red Card (Yes/No)',              shortLabel: 'Red Card',    providerField: 'redCard',    telegramKey: 'redcard',       aliases: [] },
+  { id: 'penalty',       category: 'cards',         canonicalCategory: 'cards',        categoryLabel: 'Cards & Bookings',              label: 'Penalty Awarded',                shortLabel: 'Penalty',     providerField: 'penalty',    telegramKey: 'penalty',       aliases: [] },
+  // 16. ASIAN / EURO HANDICAP (3 + splits)
+  { id: 'eh1',           category: 'handicap',      canonicalCategory: 'handicap',     categoryLabel: 'Asian / Euro Handicap',         label: 'European Handicap (-1)',         shortLabel: 'EH -1',       providerField: 'ehHome',     telegramKey: 'eh1',           aliases: ['eh_home'] },
+  { id: 'ah05',          category: 'handicap',      canonicalCategory: 'handicap',     categoryLabel: 'Asian / Euro Handicap',         label: 'Asian Handicap (-0.5 / +0.5)',   shortLabel: 'AH ±0.5',     providerField: 'ahHome',     telegramKey: 'ah05',          aliases: ['ah_home', 'ah_away'] },
+  { id: 'ah15',          category: 'handicap',      canonicalCategory: 'handicap',     categoryLabel: 'Asian / Euro Handicap',         label: 'Asian Handicap (-1.5 / +1.5)',   shortLabel: 'AH ±1.5',     providerField: 'ah15',       telegramKey: 'ah15',          aliases: [] },
+  // Half-Time Result provider fields (when bookmaker supplies)
+  { id: 'ht_home',       category: 'half_time',     canonicalCategory: 'htft',         categoryLabel: 'Half-Time',                     label: 'Half-Time: Home Win',            shortLabel: 'HT 1',        providerField: 'htHome',     telegramKey: 'ht_home',       aliases: [] },
+  { id: 'ht_draw',       category: 'half_time',     canonicalCategory: 'htft',         categoryLabel: 'Half-Time',                     label: 'Half-Time: Draw',                shortLabel: 'HT X',        providerField: 'htDraw',     telegramKey: 'ht_draw',       aliases: [] },
+  { id: 'ht_away',       category: 'half_time',     canonicalCategory: 'htft',         categoryLabel: 'Half-Time',                     label: 'Half-Time: Away Win',            shortLabel: 'HT 2',        providerField: 'htAway',     telegramKey: 'ht_away',       aliases: [] },
+  { id: 'ah_home',       category: 'handicap',      canonicalCategory: 'handicap',     categoryLabel: 'Asian / Euro Handicap',         label: 'Asian Handicap: Home',           shortLabel: 'AH Home',     providerField: 'ahHome',     telegramKey: 'ah05',          aliases: [] }
 ];
 
 const MARKET_BY_ID = new Map(CENTRAL_MARKET_CATALOG.map(m => [m.id, m]));
@@ -707,12 +774,18 @@ export function buildStudioCandidateFeed(discoveryState, topTipsState, filters =
     if (preferredSource === 'BET_GENERATOR' && !mappedMarkets.hasVerifiedOdds) continue;
     if (oddsOnly && !mappedMarkets.hasVerifiedOdds) continue;
 
-    // Market filter: match if fixture supports that marketId or category
+    // Market filter: match if fixture supports that marketId, telegramKey, alias, or category (16 categories + 78 markets)
     if (marketFilter && marketFilter !== 'all') {
-      const hasMarket = mappedMarkets.availableMarkets.some(
-        m => m.marketId === marketFilter || m.category === marketFilter
-      );
-      if (!hasMarket && rec.marketId !== marketFilter && rec.category !== marketFilter) continue;
+      const catAliasMap = { '1x2': 'match_result', doublechance: 'double_chance', dnb: 'draw_no_bet', overunder: 'goals', teamspec: 'team_goals', overunder_ht: 'half_time', overunder_2h: 'half_time' };
+      const mappedCat = catAliasMap[marketFilter] || marketFilter;
+      const hasMarket = mappedMarkets.availableMarkets.some(m => {
+        const def = MARKET_BY_ID.get(m.marketId);
+        return m.marketId === marketFilter
+          || m.category === marketFilter
+          || m.category === mappedCat
+          || (def && (def.telegramKey === marketFilter || def.canonicalCategory === marketFilter || (Array.isArray(def.aliases) && def.aliases.includes(marketFilter))));
+      });
+      if (!hasMarket && rec.marketId !== marketFilter && rec.category !== marketFilter && rec.category !== mappedCat) continue;
     }
 
     if (searchQ) {

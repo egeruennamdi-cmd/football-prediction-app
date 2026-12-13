@@ -1745,7 +1745,15 @@
                 <div>
                   <label style="font-size:0.68rem; color:#94a3b8; font-weight:700; display:block; margin-bottom:3px;">Target Market</label>
                   <select id="toptips-market-select" onchange="TopTipsTrackerEngine.setMarketFilter(this.value)" style="width:100%; background:#0f172a; border:1px solid rgba(255,255,255,0.14); border-radius:6px; padding:7px; color:#fff; font-size:0.76rem;">
-                    ${Object.keys(MARKET_LABELS).map(k => `<option value="${k}" ${state.activeMarket === k ? 'selected' : ''}>${esc(MARKET_LABELS[k])}</option>`).join('')}
+                    ${(typeof window !== 'undefined' && window.CentralMarketsRegistry && typeof window.CentralMarketsRegistry.buildGroupedSelectOptionsHtml === 'function')
+                      ? window.CentralMarketsRegistry.buildGroupedSelectOptionsHtml({
+                          selectedId: state.activeMarket,
+                          includeAllOption: true,
+                          allValue: 'all',
+                          allLabel: '⭐ All Available Markets',
+                          includeCategoryFilters: true
+                        })
+                      : Object.keys(MARKET_LABELS).map(k => `<option value="${k}" ${state.activeMarket === k ? 'selected' : ''}>${esc(MARKET_LABELS[k])}</option>`).join('')}
                   </select>
                 </div>
                 <div>
@@ -2004,6 +2012,22 @@
       }
     }
   };
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('deeppredict:markets-updated', () => {
+      const sel = document.getElementById('toptips-market-select');
+      const central = window.CentralMarketsRegistry;
+      if (sel && central && typeof central.buildGroupedSelectOptionsHtml === 'function') {
+        sel.innerHTML = central.buildGroupedSelectOptionsHtml({
+          selectedId: state.activeMarket,
+          includeAllOption: true,
+          allValue: 'all',
+          allLabel: '⭐ All Available Markets',
+          includeCategoryFilters: true
+        });
+      }
+    });
+  }
 
   return publicApi;
 });

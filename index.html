@@ -9920,7 +9920,8 @@
   <script defer src="/js/valueIntelligenceEngine.js?v=20261116_public_ux_v1"></script>
   <script defer src="/js/advancedFiltersEngine.js?v=20260929_v1"></script>
   <script defer src="/js/strategyBacktestingEngine.js?v=20260929_v1"></script>
-  <script defer src="/js/topTipsTrackerEngine.js?v=20261211_toptips_v4"></script>
+  <script defer src="/js/centralMarketsRegistry.js?v=20261213_mkt_v1"></script>
+  <script defer src="/js/topTipsTrackerEngine.js?v=20261213_mkt_v1"></script>
   <script defer src="/js/featureRegistry.js?v=20261113_settled_v1"></script>
   <script defer src="/js/predictionLedger.js?v=20261113_settled_v1"></script>
   <script defer src="/js/competitionThemeEngine.js?v=20261208_ucr_v1"></script>
@@ -9929,7 +9930,7 @@
   <script defer src="/js/matchDiscoveryCalendarEngine.js?v=20261211_cal_v1"></script>
   <script defer src="/js/resultsCentreEngine.js?v=20261208_ucr_v1"></script>
   <script defer src="/js/leagueFixturesGraphics.js?v=20261208_ucr_v1"></script>
-  <script defer src="/js/selectionsMediaStudioEngine.js?v=20261213_3day_v1"></script>
+  <script defer src="/js/selectionsMediaStudioEngine.js?v=20261213_mkt_v1"></script>
   <script defer src="/js/matchMarketIntelligenceEngine.js?v=20261116_mmie_v1"></script>
   <script defer src="/js/intelligentMarketRotationEngine.js?v=20261120_imre_v1"></script>
   <script defer src="/js/ui.js?v=20261120_imre_v1"></script>
@@ -9937,7 +9938,7 @@
   <script defer src="/js/authEntry.js?v=20261116_public_ux_v1"></script>
   <script defer src="/js/router.js?v=20261211_cal_v1"></script>
   <script defer src="/js/standingsEngine.js?v=20261102_standings_v1"></script>
-  <script defer src="/js/telegramPublisher.js?v=20261116_public_ux_v1"></script>
+  <script defer src="/js/telegramPublisher.js?v=20261213_mkt_v1"></script>
   <script defer src="/js/dashboard.js?v=20261212_media_v1"></script>
   <script defer src="/js/fanArenaEngine.js?v=20261111_fan_v4"></script>
   <script defer src="/js/app.js?v=20261209_aiscout_v1"></script>
@@ -9948,6 +9949,16 @@
       if (typeof renderSidebarTopLeagues === 'function') renderSidebarTopLeagues();
       if (typeof renderSidebarCountries === 'function') renderSidebarCountries();
       if (typeof refreshVipFeatureBadges === 'function') refreshVipFeatureBadges();
+      // Synchronise modal tip market selector with CentralMarketsRegistry
+      const syncTipModalMarkets = () => {
+        const el = document.getElementById('tip-market-select');
+        if (el && window.CentralMarketsRegistry && typeof window.CentralMarketsRegistry.buildGroupedSelectOptionsHtml === 'function') {
+          const prev = el.value || 'Home Win (1)';
+          el.innerHTML = window.CentralMarketsRegistry.buildGroupedSelectOptionsHtml({ selectedId: prev, valueMode: 'name' });
+        }
+      };
+      syncTipModalMarkets();
+      window.addEventListener('deeppredict:markets-updated', syncTipModalMarkets);
     });
 
     // Premium Paywall 2.0 Global Controller Hook
