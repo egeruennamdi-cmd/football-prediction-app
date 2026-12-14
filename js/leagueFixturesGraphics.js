@@ -108,7 +108,7 @@
     portrait_4_5:       { id: 'portrait_4_5',       label: 'Portrait 4:5 (1080×1350)',       width: 1080, height: 1350, dynamicHeight: false, platforms: 'Instagram Feed, Telegram, Facebook' },
     vertical_9_16:      { id: 'vertical_9_16',      label: 'Vertical 9:16 (1080×1920)',      width: 1080, height: 1920, dynamicHeight: false, platforms: 'Stories, Reels Cover, Mobile Vertical' },
     landscape_1920_1080:{ id: 'landscape_1920_1080',label: 'Landscape HD (1920×1080)',       width: 1920, height: 1080, dynamicHeight: false, platforms: 'Website Banner, X, YouTube Thumbnail' },
-    long_format:        { id: 'long_format',        label: 'Long-Format Vertical (1080×Auto)', width: 1080, height: 1800, dynamicHeight: true,  platforms: 'Full Matchweek / 7-Day Tall Infographic' }
+    long_format:        { id: 'long_format',        label: 'Long-Format Auto Height (1080 × Auto) — Full Slate', width: 1080, height: null, dynamicHeight: true,  platforms: 'Full Matchweek / 7-Day Full-Slate Infographic (Auto-Expanding Height)' }
   };
 
   const FIXTURE_RANGE_MODES = [
@@ -737,7 +737,7 @@
       return flat.length > 0 ? flat.map(item => [item]) : [[]];
     }
 
-    if (dim.dynamicHeight) {
+    if (dim.dynamicHeight || dim.height == null) {
       return [dateGroups];
     }
 
@@ -840,6 +840,7 @@
    */
   function generateLeagueFixturesGraphicPages(config = {}) {
     const rawTpl = String(config.template || 'league_fixtures');
+    const requestedOrientation = config.orientation === '1080xAuto' ? 'long_format' : config.orientation;
     const themeOverride = config.themeOverride || 'auto';
     const useCompetitionThemeEngine = Boolean(
       (COMPETITION_SPECIFIC_TEMPLATES[rawTpl] || (themeOverride && themeOverride !== 'auto') || config.groupByKickoffTime === true) &&
@@ -853,7 +854,7 @@
       return root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages({
         mode: 'FIXTURES',
         template: rawTpl,
-        orientation: config.orientation || (COMPETITION_SPECIFIC_TEMPLATES[rawTpl]?.defaultOrientation || 'portrait_4_5'),
+        orientation: requestedOrientation || (COMPETITION_SPECIFIC_TEMPLATES[rawTpl]?.defaultOrientation || 'portrait_4_5'),
         themeOverride,
         timezone: config.timezone || 'UTC',
         competitionId: config.competitionId ?? config.competitionMeta?.id ?? null,
@@ -874,8 +875,8 @@
     }
 
     const templateId = FIXTURE_TEMPLATES[rawTpl] ? rawTpl : 'league_fixtures';
-    const dimKey = FIXTURE_EXPORT_DIMENSIONS[config.orientation]
-      ? config.orientation
+    const dimKey = FIXTURE_EXPORT_DIMENSIONS[requestedOrientation]
+      ? requestedOrientation
       : (FIXTURE_TEMPLATES[templateId].defaultOrientation || 'portrait_4_5');
     const baseDim = FIXTURE_EXPORT_DIMENSIONS[dimKey];
     const tz = resolveEffectiveTz(config.timezone || 'UTC');
@@ -924,24 +925,35 @@
     return pagedGroups.map((pageDateGroups, pageIdx) => {
       const pageNum = pageIdx + 1;
       const W = baseDim.width;
-      const isLandscape = W > baseDim.height && !baseDim.dynamicHeight;
+      const isAutoHeight = Boolean(baseDim.dynamicHeight || baseDim.height == null);
+      const isLandscape = !isAutoHeight && W > (baseDim.height || 0);
       const padX = Math.round(W * 0.048);
-      const headerTop = baseDim.height >= 1900 && !baseDim.dynamicHeight ? 66 : 40;
+      const headerTop = !isAutoHeight && (baseDim.height || 0) >= 1900 ? 66 : 40;
       const rowH = showVenues ? (isLandscape ? 68 : 74) : (isLandscape ? 58 : 64);
       const dateHeaderH = 40;
       const footerH = 104;
 
-      // Dynamic vertical height for Long-Format mode (Section 5)
-      let H = baseDim.height;
-      if (baseDim.dynamicHeight) {
-        const totalPageFixtures = pageDateGroups.reduce((s, g) => s + g.fixtures.length, 0);
-        const contentNeeded = pageDateGroups.length * (dateHeaderH + 16) + totalPageFixtures * rowH + 60;
-        H = Math.max(1350, headerTop + 215 + contentNeeded + footerH);
-      }
-
       const pageFixturesCount = pageDateGroups.reduce((s, g) => s + g.fixtures.length, 0);
       const contentTopY = headerTop + (isLandscape ? 168 : 194);
+
+      // Full-Slate Auto-Height (1080 × Auto): exact content-driven height with zero cap or truncation
+      let H = baseDim.height || 1350;
+      if (isAutoHeight) {
+        if (pageFixturesCount === 0) {
+          H = Math.max(960, contentTopY + 300 + footerH);
+        } else if (templateId === 'individual_match_card') {
+          H = Math.max(1080, contentTopY + 10 + 540 + 36 + footerH);
+        } else {
+          const exactContentH = pageDateGroups.reduce(
+            (sum, g) => sum + (dateHeaderH + 8) + (g.fixtures.length * rowH) + 12,
+            0
+          );
+          H = Math.max(1080, contentTopY + exactContentH + 28 + footerH);
+        }
+      }
+
       const contentBottomY = H - footerH - 18;
+      let renderedFixturesCount = 0;
 
       let svgBody = `
         <defs>
@@ -1026,6 +1038,7 @@
         `;
       } else if (templateId === 'individual_match_card') {
         const fx = pageDateGroups[0].fixtures[0];
+        renderedFixturesCount = 1;
         const cardW = W - padX * 2;
         const cardH = Math.min(540, contentBottomY - contentTopY - 20);
         const cardY = contentTopY + 10;
@@ -1102,6 +1115,7 @@
                 ${renderSvgClubBadge(startX + colW - 30, cy, 17, fx.awayTeam, crestMap)}
                 ${hasVenue ? `<text x="${midX}" y="${curY + rowH - 13}" text-anchor="middle" fill="#94a3b8" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="11" font-weight="700">📍 ${escapeXml(truncate(fx.venue, 44))}</text>` : ''}
               `;
+              renderedFixturesCount += 1;
               curY += rowH;
             }
             curY += 12;
@@ -1111,12 +1125,12 @@
         renderCol(leftGroups, padX);
         renderCol(rightGroups, padX + colW + colGap);
       } else {
-        // Single-Column High-Impact Serie A-Inspired Matchday Fixture Board (1080x1080 / 1080x1350 / 1080x1920 / Long-Format)
+        // Single-Column High-Impact Serie A-Inspired Matchday Fixture Board (1080x1080 / 1080x1350 / 1080x1920 / Long-Format Auto Height Full Slate)
         const boardW = W - padX * 2;
         let curY = contentTopY;
 
         for (const g of pageDateGroups) {
-          if (curY + dateHeaderH + rowH > contentBottomY) break;
+          if (!isAutoHeight && curY + dateHeaderH + rowH > contentBottomY) break;
           const gradId = `fDateGrad_${g.date.replace(/[^0-9]/g, '')}_${pageNum}`;
           svgBody += `
             <defs>
@@ -1132,7 +1146,7 @@
           curY += dateHeaderH + 8;
 
           for (const fx of g.fixtures) {
-            if (curY + rowH > contentBottomY) break;
+            if (!isAutoHeight && curY + rowH > contentBottomY) break;
             const midX = W / 2;
             const cy = curY + (rowH - 6) / 2;
             const hasVenue = showVenues && fx.venue;
@@ -1156,6 +1170,7 @@
 
               ${hasVenue ? `<text x="${midX}" y="${curY + rowH - 13}" text-anchor="middle" fill="#94a3b8" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="12" font-weight="700">📍 ${escapeXml(truncate(fx.venue, 52))}</text>` : ''}
             `;
+            renderedFixturesCount += 1;
             curY += rowH;
           }
           curY += 12;
@@ -1182,6 +1197,7 @@
         </g>
       `;
 
+      const overflowCount = Math.max(0, pageFixturesCount - renderedFixturesCount);
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXml(headline)}">${svgBody}</svg>`;
       return {
         pageNumber: pageNum,
@@ -1189,6 +1205,7 @@
         svg,
         width: W,
         height: H,
+        autoHeight: isAutoHeight,
         template: templateId,
         orientation: dimKey,
         headline,
@@ -1196,6 +1213,8 @@
         timezone: tz,
         timezoneLabel: tzLabel,
         fixtureCount: pageFixturesCount,
+        renderedFixtureCount: renderedFixturesCount,
+        overflowCount,
         totalFixtureCount: scheduledOnly.length,
         dateGroups: pageDateGroups
       };
@@ -1551,7 +1570,7 @@
                   </select>
                 </div>
                 <div>
-                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Export Dimensions (5 Sizes)</label>
+                  <label style="display:block;font-size:0.72rem;color:#94a3b8;font-weight:700;margin-bottom:4px;">Export Dimensions (${Object.keys(FIXTURE_EXPORT_DIMENSIONS).length} Sizes)</label>
                   <select id="rc-fix-orientation-select" onchange="window.LeagueFixturesGraphics.setOrientation(this.value)"
                     style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px;border-radius:8px;font-size:0.78rem;font-weight:700;">
                     ${Object.values(FIXTURE_EXPORT_DIMENSIONS).map(d => `<option value="${escapeHtml(d.id)}" ${state.orientation === d.id ? 'selected' : ''}>${escapeHtml(d.label)}</option>`).join('')}
@@ -1951,8 +1970,9 @@
   }
 
   function setOrientation(orientId) {
-    if (!FIXTURE_EXPORT_DIMENSIONS[orientId]) return;
-    state.orientation = orientId;
+    const normalized = orientId === '1080xAuto' ? 'long_format' : orientId;
+    if (!FIXTURE_EXPORT_DIMENSIONS[normalized]) return;
+    state.orientation = normalized;
     state.activePageIndex = 0;
     refreshParentAdminStudio();
   }
