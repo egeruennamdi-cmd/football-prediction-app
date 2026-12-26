@@ -829,81 +829,64 @@ export function buildAdvancedStatsFromRows(allRows = [], { topScorers = [], topA
 async function fetchEspnPlayerLeaders(slug, seasonYear, teamById, budget) {
   const topScorers = [];
   const topAssists = [];
-  if (!slug || !seasonYear || (budget && budget.used >= budget.limit - 2)) {
+  if (!slug || (budget && budget.used >= budget.limit)) {
     return { topScorers, topAssists };
   }
 
-  // Try season type 1 (standard league/tournament)
-  const ldRes = await budgetedFetchJson(
-    `${ESPN_CORE_BASE}/leagues/${encodeURIComponent(slug)}/seasons/${seasonYear}/types/1/leaders`,
-    { budget, timeoutMs: 6000, retries: 0 }
+  // Primary: Single-request inline statistics endpoint on site.api.espn.com (100% Cloudflare-compatible, 1 subrequest!)
+  const seasonQ = seasonYear ? `?season=${encodeURIComponent(seasonYear)}` : '';
+  const statsRes = await budgetedFetchJson(
+    `${ESPN_SITE_BASE}/${encodeURIComponent(slug)}/statistics${seasonQ}`,
+    { budget, timeoutMs: 7000, retries: 1 }
   );
-  if (!ldRes.ok || !ldRes.data || !Array.isArray(ldRes.data.categories)) {
-    return { topScorers, topAssists };
+
+  if (statsRes.ok && statsRes.data && Array.isArray(statsRes.data.stats)) {
+    const goalsCat = statsRes.data.stats.find(c => c.name === 'goalsLeaders' || c.name === 'goals');
+    const assistsCat = statsRes.data.stats.find(c => c.name === 'assistsLeaders' || c.name === 'assists');
+
+    function mapInlineLeader(item, idx, statType) {
+      const ath = item?.athlete || {};
+      const tm = ath.team || {};
+      const teamId = String(tm.id || '');
+      const teamInfo = teamById.get(teamId) || {};
+      const statsArr = Array.isArray(item?.statistics) ? item.statistics : [];
+      const appsObj = statsArr.find(s => s.name === 'appearances');
+      const goalsObj = statsArr.find(s => s.name === 'totalGoals' || s.name === 'goals');
+      const assistsObj = statsArr.find(s => s.name === 'goalAssists' || s.name === 'assists');
+
+      const shortStr = String(item?.shortDisplayValue || item?.displayValue || '');
+      const mMatch = shortStr.match(/M(?:atches)?:\s*(\d+)/i);
+      const val = Number(item?.value || 0);
+      return {
+        rank: idx + 1,
+        playerId: String(ath.id || `ath_${idx}`),
+        playerName: ath.displayName || ath.shortName || '',
+        position: ath.position?.abbreviation || '',
+        nationality: ath.citizenship || '',
+        teamId: teamId || null,
+        teamName: tm.displayName || tm.name || teamInfo.name || '',
+        teamLogo: tm.logos?.[0]?.href || teamInfo.logo || (teamId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${teamId}.png` : NEUTRAL_CREST_SVG),
+        matches: appsObj?.value != null ? Number(appsObj.value) : (mMatch ? Number(mMatch[1]) : null),
+        goals: goalsObj?.value != null ? Number(goalsObj.value) : (statType === 'goals' ? val : null),
+        assists: assistsObj?.value != null ? Number(assistsObj.value) : (statType === 'assists' ? val : null),
+        value: val,
+        displayStat: shortStr
+      };
+    }
+
+    (goalsCat?.leaders || []).slice(0, 12).forEach((item, i) => {
+      const mapped = mapInlineLeader(item, i, 'goals');
+      if (mapped.playerName) topScorers.push(mapped);
+    });
+    (assistsCat?.leaders || []).slice(0, 12).forEach((item, i) => {
+      const mapped = mapInlineLeader(item, i, 'assists');
+      if (mapped.playerName) topAssists.push(mapped);
+    });
+
+    if (topScorers.length > 0 || topAssists.length > 0) {
+      return { topScorers, topAssists };
+    }
   }
-
-  const goalsCat = ldRes.data.categories.find(c => c.name === 'goalsLeaders' || c.name === 'goals');
-  const assistsCat = ldRes.data.categories.find(c => c.name === 'assistsLeaders' || c.name === 'assists');
-
-  const rawGoals = (goalsCat?.leaders || []).slice(0, 8);
-  const rawAssists = (assistsCat?.leaders || []).slice(0, 8);
-
-  // Deduplicate athlete refs so players appearing in both Goals & Assists only cost 1 subrequest
-  const uniqueRefs = new Map();
-  for (const item of [...rawGoals, ...rawAssists]) {
-    const ref = item?.athlete?.$ref ? String(item.athlete.$ref).replace('http://', 'https://') : null;
-    if (ref && !uniqueRefs.has(ref)) uniqueRefs.set(ref, null);
-  }
-
-  const refEntries = Array.from(uniqueRefs.keys()).slice(0, Math.max(0, (budget ? budget.limit - budget.used : 14)));
-  const resolved = await runWithConcurrency(refEntries, 6, async (refUrl) => {
-    const r = await budgetedFetchJson(refUrl, { budget, timeoutMs: 4500, retries: 0 });
-    return { refUrl, data: r.ok ? r.data : null };
-  });
-
-  for (const item of resolved) {
-    if (item && item.data) uniqueRefs.set(item.refUrl, item.data);
-  }
-
-  function mapLeader(item, idx, statType) {
-    const ref = item?.athlete?.$ref ? String(item.athlete.$ref).replace('http://', 'https://') : null;
-    const ath = ref ? uniqueRefs.get(ref) : null;
-    const teamRef = item?.team?.$ref || '';
-    const teamIdMatch = String(teamRef).match(/\/teams\/(\d+)/);
-    const teamId = teamIdMatch ? teamIdMatch[1] : '';
-    const teamInfo = teamById.get(teamId) || {};
-
-    const shortStr = String(item?.shortDisplayValue || item?.displayValue || '');
-    const mMatch = shortStr.match(/M(?:atches)?:\s*(\d+)/i);
-    const gMatch = shortStr.match(/G(?:oals)?:\s*(\d+)/i);
-    const aMatch = shortStr.match(/A(?:ssists)?:\s*(\d+)/i);
-
-    const val = Number(item?.value || 0);
-    return {
-      rank: idx + 1,
-      playerId: ath?.id || (ref ? (ref.match(/\/athletes\/(\d+)/)?.[1] || `ath_${idx}`) : `ath_${idx}`),
-      playerName: ath?.displayName || ath?.fullName || `Player #${idx + 1}`,
-      position: ath?.position?.abbreviation || '',
-      nationality: ath?.citizenshipCountry?.abbreviation || ath?.citizenship || '',
-      teamId: teamId || null,
-      teamName: teamInfo.name || '',
-      teamLogo: teamInfo.logo || (teamId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${teamId}.png` : NEUTRAL_CREST_SVG),
-      matches: mMatch ? Number(mMatch[1]) : null,
-      goals: statType === 'goals' ? val : (gMatch ? Number(gMatch[1]) : null),
-      assists: statType === 'assists' ? val : (aMatch ? Number(aMatch[1]) : null),
-      value: val,
-      displayStat: shortStr
-    };
-  }
-
-  rawGoals.forEach((item, i) => {
-    const mapped = mapLeader(item, i, 'goals');
-    if (mapped.playerName && !mapped.playerName.startsWith('Player #')) topScorers.push(mapped);
-  });
-  rawAssists.forEach((item, i) => {
-    const mapped = mapLeader(item, i, 'assists');
-    if (mapped.playerName && !mapped.playerName.startsWith('Player #')) topAssists.push(mapped);
-  });
 
   return { topScorers, topAssists };
 }
@@ -913,102 +896,41 @@ async function fetchEspnKnockoutBracket(comp, seasonYear, budget) {
   if (!slug) return null;
 
   const year = seasonYear || (new Date().getUTCMonth() >= 6 ? new Date().getUTCFullYear() : new Date().getUTCFullYear() - 1);
-  const seasonRes = await budgetedFetchJson(
-    `${ESPN_CORE_BASE}/leagues/${encodeURIComponent(slug)}/seasons/${year}`,
-    { budget, timeoutMs: 7000, retries: 1 }
-  );
 
-  // Also grab current scoreboard for live/recent cup ties
+  // Primary: site.api.espn.com scoreboard returns official calendar rounds + current knockout ties in 1 Cloudflare-compatible request!
   const sbRes = await budgetedFetchJson(
     `${ESPN_SITE_BASE}/${encodeURIComponent(slug)}/scoreboard?limit=100`,
-    { budget, timeoutMs: 7000, retries: 0 }
+    { budget, timeoutMs: 7500, retries: 1 }
   );
 
-  const rawTypes = seasonRes.ok && Array.isArray(seasonRes.data?.types?.items)
-    ? seasonRes.data.types.items
-    : [];
-
-  const rounds = [];
-  // Fetch the most recent/active rounds (up to 4 rounds to stay comfortably inside subrequest budget)
-  const orderedRounds = [...rawTypes].sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
-
-  // First check scoreboard events grouped by round/note
   const scoreboardEvents = sbRes.ok && Array.isArray(sbRes.data?.events) ? sbRes.data.events : [];
   const leagueInfo = sbRes.ok && sbRes.data?.leagues?.[0] ? sbRes.data.leagues[0] : null;
   const compLogo = leagueInfo?.logos?.[0]?.href || null;
+  const calEntries = Array.isArray(leagueInfo?.calendar?.[0]?.entries) ? leagueInfo.calendar[0].entries : [];
 
-  // Resolve up to 16 knockout ties across active rounds from Core API if available
-  const activeRounds = orderedRounds.filter(t => t && t.id && (t.hasStandings === false || /round|quarter|semi|final|playoff|knockout/i.test(String(t.name || '')))).slice(0, 5);
+  // Map official knockout rounds from scoreboard calendar entries
+  const rounds = calEntries.map((ce, idx) => ({
+    roundId: String(ce.value || idx + 1),
+    roundName: ce.label || ce.alternateLabel || `Round ${idx + 1}`,
+    startDate: ce.startDate || null,
+    endDate: ce.endDate || null,
+    totalTies: 0,
+    ties: []
+  }));
 
-  for (const rt of activeRounds) {
-    if (budget && budget.used >= budget.limit - 4) break;
-    const evListRes = await budgetedFetchJson(
-      `${ESPN_CORE_BASE}/leagues/${encodeURIComponent(slug)}/seasons/${year}/types/${rt.id}/events?limit=16`,
-      { budget, timeoutMs: 5500, retries: 0 }
-    );
-    const count = evListRes.ok ? Number(evListRes.data?.count || 0) : 0;
-    const items = evListRes.ok && Array.isArray(evListRes.data?.items) ? evListRes.data.items : [];
-    const ties = [];
-
-    if (items.length > 0 && rounds.length < 2) {
-      const sampleRefs = items.slice(0, Math.min(8, Math.max(0, (budget ? budget.limit - budget.used - 2 : 8)))).map(i => String(i.$ref || '').replace('http://', 'https://')).filter(Boolean);
-      const evDetails = await runWithConcurrency(sampleRefs, 6, async (u) => {
-        const r = await budgetedFetchJson(u, { budget, timeoutMs: 4500, retries: 0 });
-        return r.ok ? r.data : null;
-      });
-      for (const ev of evDetails.filter(Boolean)) {
-        const c = ev.competitions?.[0];
-        const comps = c?.competitors || [];
-        const h = comps.find(x => x.homeAway === 'home') || comps[0];
-        const a = comps.find(x => x.homeAway === 'away') || comps[1];
-        const hId = h?.id || '';
-        const aId = a?.id || '';
-        const nameParts = String(ev.name || '').split(/\s+at\s+|\s+vs\.?\s+/i);
-        const awayName = nameParts.length === 2 ? nameParts[0].trim() : `Club ${aId}`;
-        const homeName = nameParts.length === 2 ? nameParts[1].trim() : `Club ${hId}`;
-        ties.push({
-          fixtureId: String(ev.id || ''),
-          name: ev.name || `${homeName} vs ${awayName}`,
-          date: ev.date || null,
-          roundName: rt.name,
-          homeTeam: {
-            id: hId,
-            name: homeName,
-            logo: hId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${hId}.png` : NEUTRAL_CREST_SVG,
-            winner: Boolean(h?.winner)
-          },
-          awayTeam: {
-            id: aId,
-            name: awayName,
-            logo: aId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${aId}.png` : NEUTRAL_CREST_SVG,
-            winner: Boolean(a?.winner)
-          }
-        });
-      }
-    }
-
-    rounds.push({
-      roundId: String(rt.id),
-      roundName: rt.name || `Round ${rt.id}`,
-      startDate: rt.startDate || null,
-      endDate: rt.endDate || null,
-      totalTies: count,
-      ties
-    });
-  }
-
-  // Enrich from live scoreboard events (exact scores, statuses, winners, AET/PEN!)
+  // Map verified live/recent/upcoming knockout ties from scoreboard
   const liveScoreboardTies = scoreboardEvents.map(ev => {
     const c = ev.competitions?.[0] || {};
     const comps = c.competitors || [];
     const h = comps.find(x => x.homeAway === 'home') || comps[0];
     const a = comps.find(x => x.homeAway === 'away') || comps[1];
     const st = c.status?.type || ev.status?.type || {};
+    const roundLabel = c.notes?.[0]?.headline || ev.season?.slug || 'Current Knockout Round';
     return {
       fixtureId: String(ev.id || ''),
       name: ev.name || '',
       date: ev.date || null,
-      roundName: c.notes?.[0]?.headline || ev.season?.slug || 'Current Knockout Round',
+      roundName: roundLabel,
       status: st.shortDetail || st.description || 'Scheduled',
       completed: Boolean(st.completed),
       isLive: st.state === 'in',
@@ -1030,16 +952,28 @@ async function fetchEspnKnockoutBracket(comp, seasonYear, budget) {
     };
   });
 
+  // Attach scoreboard ties onto their matching round entry if present
+  for (const tie of liveScoreboardTies) {
+    const matchRound = rounds.find(r =>
+      String(tie.roundName || '').toLowerCase().includes(String(r.roundName || '').toLowerCase()) ||
+      (r.startDate && r.endDate && tie.date && Date.parse(tie.date) >= Date.parse(r.startDate) - 86400000 && Date.parse(tie.date) <= Date.parse(r.endDate) + 86400000)
+    );
+    if (matchRound) {
+      matchRound.ties.push(tie);
+      matchRound.totalTies = matchRound.ties.length;
+    }
+  }
+
   if (rounds.length === 0 && liveScoreboardTies.length === 0) {
     return null;
   }
 
   return {
-    seasonDisplay: seasonRes.data?.displayName || leagueInfo?.season?.displayName || `${year}/${String(year + 1).slice(-2)}`,
-    seasonYear: year,
+    seasonDisplay: leagueInfo?.season?.displayName || `${year}/${String(year + 1).slice(-2)}`,
+    seasonYear: Number(leagueInfo?.season?.year || year),
     competitionLogo: compLogo,
-    totalRounds: rawTypes.length || rounds.length,
-    rounds: rounds.reverse(),
+    totalRounds: rounds.length || 1,
+    rounds,
     currentRoundTies: liveScoreboardTies
   };
 }
@@ -1227,11 +1161,11 @@ async function fetchFromEspn(comp, { season = null, includeStats = true, include
 
   // B. Season completed schedules for verified Form, Home/Away, Clean Sheets, Streaks!
   // For N <= 22 teams (every domestic top league!), N - 1 schedules guarantees 100% of ALL matches in the league!
-  // For larger leagues/36-team UCL, cap at 20 schedules to respect Cloudflare's 50-subrequest budget.
-  if (includeStats && allFlatRows.length > 0 && budget.used < budget.limit - 6) {
-    const reserveForLeaders = includeLeaders ? 11 : 1;
+  // Now that /statistics only costs 1 subrequest, we can safely cover up to 24 team schedules on 36-team UCL too!
+  if (includeStats && allFlatRows.length > 0 && budget.used < budget.limit - 4) {
+    const reserveForLeaders = includeLeaders ? 2 : 1;
     const maxTeamSchedules = Math.min(
-      allFlatRows.length <= 22 ? Math.max(1, allFlatRows.length - 1) : 20,
+      allFlatRows.length <= 22 ? Math.max(1, allFlatRows.length - 1) : 24,
       Math.max(0, budget.limit - budget.used - reserveForLeaders)
     );
 
@@ -1357,10 +1291,10 @@ async function fetchFromEspn(comp, { season = null, includeStats = true, include
     }
   }
 
-  // D. Fetch real official Top Scorers & Top Assists from ESPN Core Leaders
+  // D. Fetch real official Top Scorers & Top Assists from site.api.espn.com/statistics (1 subrequest!)
   let topScorers = [];
   let topAssists = [];
-  if (includeLeaders && budget.used < budget.limit - 2) {
+  if (includeLeaders && budget.used < budget.limit) {
     const leaders = await fetchEspnPlayerLeaders(slug, resolvedSeasonYear, teamById, budget);
     topScorers = leaders.topScorers;
     topAssists = leaders.topAssists;
