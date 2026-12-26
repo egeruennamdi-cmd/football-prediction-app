@@ -1169,7 +1169,41 @@
    * Master Multi-Page Graphic Generator
    * Automatically splits large selection slates into numbered readable pages so text is NEVER crushed!
    */
+  function getStandingsRenderer() {
+    return root.StandingsGraphicsRenderer || (typeof globalThis !== 'undefined' ? globalThis.StandingsGraphicsRenderer : null);
+  }
+
+  function isStandingsGraphicTemplate(templateId) {
+    const sr = getStandingsRenderer();
+    return Boolean(sr && typeof sr.isStandingsTemplate === 'function' && sr.isStandingsTemplate(templateId));
+  }
+
   function renderStudioGraphicPages(config = {}) {
+    if (isStandingsGraphicTemplate(config.template)) {
+      const sr = getStandingsRenderer();
+      const pages = sr.renderStandingsGraphicPages({
+        template: config.template,
+        orientation: config.dimensions || config.orientation || '1080xAuto',
+        themeOverride: config.themeId || 'auto',
+        headline: config.headline || '',
+        subtitle: config.subtitle !== undefined ? config.subtitle : '',
+        seasonOverride: config.standingsSeason || config.seasonOverride || '',
+        matchweekOverride: config.standingsMatchweek || config.matchweekOverride || '',
+        date: config.baseDate || config.todayIso || '',
+        standingsData: config.standingsData || studioState.standingsData || {},
+        multiCompetitions: config.multiCompetitions || studioState.multiStandingsData || [],
+        inlineCrestMap: config.inlineCrestMap || {}
+      });
+      const tplDef = sr.STANDINGS_GRAPHIC_TEMPLATES[config.template];
+      return {
+        pages,
+        theme: null,
+        provenanceBadge: 'VERIFIED STANDINGS',
+        totalPages: pages.length,
+        templateDef: tplDef,
+        dailyCombinedOdds: {}
+      };
+    }
     const templateDef = MEDIA_STUDIO_TEMPLATES.find(t => t.id === config.template) || MEDIA_STUDIO_TEMPLATES[0];
     const dimDef = EXPORT_DIMENSIONS.find(d => d.id === config.dimensions) || EXPORT_DIMENSIONS[0];
     const tz = resolveTz(config.timezone || 'WAT');
@@ -1714,6 +1748,12 @@
     showTotalOdds: true,
     showCompetitionBranding: true,
     search: '',
+    standingsSlug: 'eng.1',
+    standingsSeason: '',
+    standingsMatchweek: '',
+    standingsData: null,
+    multiStandingsData: [],
+    loadingStandings: false,
     activePageIdx: 0,
     activeCaptionChannel: 'telegram',
     activeBottomTab: 'drafts',
@@ -1978,7 +2018,11 @@
       tomorrowIso: studioState.feed && studioState.feed.tomorrowIso,
       nextTomorrowIso: studioState.feed && studioState.feed.nextTomorrowIso,
       inlineCrestMap: studioState.inlineCrestMap,
-      selections: studioState.selections
+      selections: studioState.selections,
+      standingsData: studioState.standingsData,
+      multiCompetitions: studioState.multiStandingsData,
+      standingsSeason: studioState.standingsSeason,
+      standingsMatchweek: studioState.standingsMatchweek
     });
 
     if (studioState.activePageIdx >= renderOut.pages.length) {
@@ -2053,7 +2097,13 @@
                 <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; min-width:0;">
                   Graphic Template (13 Formats)
                   <select data-ms-field="template" style="width:100%; box-sizing:border-box; background:#0b1325; color:#fff; border:1px solid rgba(148,163,184,0.3); border-radius:8px; padding:8px; font-size:0.78rem;">
-                    ${MEDIA_STUDIO_TEMPLATES.map(t => `<option value="${t.id}" ${studioState.template === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+                    <optgroup label="🎯 Football Selections &amp; Fixtures (13 Formats)">
+                      ${MEDIA_STUDIO_TEMPLATES.map(t => `<option value="${t.id}" ${studioState.template === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+                    </optgroup>
+                    ${getStandingsRenderer() ? `
+                    <optgroup label="📊 Standings &amp; Statistical Intelligence (9 Formats)">
+                      ${Object.values(getStandingsRenderer().STANDINGS_GRAPHIC_TEMPLATES).map(t => `<option value="${t.id}" ${studioState.template === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+                    </optgroup>` : ''}
                   </select>
                 </label>
                 <label style="display:flex; flex-direction:column; gap:4px; font-size:0.74rem; color:#cbd5e1; min-width:0;">
@@ -2079,6 +2129,33 @@
                   </select>
                 </label>
               </div>
+              ${isStandingsGraphicTemplate(studioState.template) ? `
+                <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.09);border:1px solid rgba(16,185,129,0.32);">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+                    <span style="font-size:0.72rem;font-weight:900;color:#6ee7b7;">📊 STANDINGS DATA SOURCE (REVIEW &amp; MANUAL APPROVAL REQUIRED)</span>
+                    <button type="button" data-ms-action="refresh-standings" style="background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.45);border-radius:7px;padding:4px 10px;font-size:0.7rem;font-weight:800;cursor:pointer;">${studioState.loadingStandings ? '⏳ Loading…' : '🔄 Sync Standings'}</button>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+                    <label style="display:flex;flex-direction:column;gap:3px;font-size:0.7rem;color:#cbd5e1;">
+                      Competition
+                      <select data-ms-field="standingsSlug" style="background:#0b1325;color:#fff;border:1px solid rgba(56,189,248,0.4);border-radius:7px;padding:6px;font-size:0.74rem;">
+                        ${allComps.filter(c => c.slug && c.slug.includes('.')).map(c => `<option value="${escHtml(c.slug)}" ${studioState.standingsSlug === c.slug ? 'selected' : ''}>${escHtml(c.name)} (${escHtml(c.country)})</option>`).join('')}
+                      </select>
+                    </label>
+                    <label style="display:flex;flex-direction:column;gap:3px;font-size:0.7rem;color:#cbd5e1;">
+                      Season
+                      <select data-ms-field="standingsSeason" style="background:#0b1325;color:#fff;border:1px solid rgba(148,163,184,0.3);border-radius:7px;padding:6px;font-size:0.74rem;">
+                        <option value="">Current Season</option>
+                        ${((studioState.standingsData && studioState.standingsData.availableSeasons) || []).map(s => `<option value="${s.year}" ${String(studioState.standingsSeason) === String(s.year) ? 'selected' : ''}>${escHtml(s.displayName)}</option>`).join('')}
+                      </select>
+                    </label>
+                    <label style="display:flex;flex-direction:column;gap:3px;font-size:0.7rem;color:#cbd5e1;">
+                      Matchweek Override
+                      <input type="text" data-ms-field="standingsMatchweek" value="${escHtml(studioState.standingsMatchweek)}" placeholder="Auto Matchweek" style="background:#0b1325;color:#fff;border:1px solid rgba(148,163,184,0.3);border-radius:7px;padding:6px;font-size:0.74rem;">
+                    </label>
+                  </div>
+                </div>
+              ` : ''}
             </div>
 
             <!-- 2. Knowledge Base, Competition, Market & Rolling Future Horizon Filters -->
@@ -2405,6 +2482,14 @@
       el.addEventListener(evtName, () => {
         studioState[field] = el.value;
         if (field === 'template') {
+          if (isStandingsGraphicTemplate(el.value)) {
+            const stTpl = getStandingsRenderer().STANDINGS_GRAPHIC_TEMPLATES[el.value];
+            studioState.headline = stTpl ? stTpl.defaultHeadline : '';
+            studioState.subtitle = '';
+            studioState.dimensions = stTpl && stTpl.defaultOrientation === 'long_format' ? '1080xAuto' : '1080x1350';
+            loadStudioStandingsData(false);
+            return;
+          }
           const tpl = MEDIA_STUDIO_TEMPLATES.find(t => t.id === el.value);
           if (tpl) {
             studioState.headline = tpl.defaultHeadline;
@@ -2413,6 +2498,10 @@
             if (tpl.defaultDimensions) studioState.dimensions = tpl.defaultDimensions;
           }
           refreshStudioFeed(true);
+          return;
+        }
+        if (field === 'standingsSlug' || field === 'standingsSeason') {
+          loadStudioStandingsData(false);
           return;
         }
         if (['source', 'kbSource', 'country', 'competition', 'market', 'horizon', 'timezone', 'baseDate', 'search'].includes(field)) {
@@ -2572,6 +2661,48 @@
       if (btn) btn.addEventListener('click', fn);
     };
 
+    async function loadStudioStandingsData(forceRefresh = false) {
+      studioState.loadingStandings = true;
+      paintStudio();
+      try {
+        if (studioState.template === 'multi_competition_standings') {
+          const res = await fetch('/api/standings?mode=multi&slugs=eng.1,esp.1,ita.1,ger.1,fra.1&top=5');
+          if (res.ok) {
+            const j = await res.json();
+            studioState.multiStandingsData = Array.isArray(j.competitions) ? j.competitions : [];
+          }
+        } else {
+          const p = new URLSearchParams({ slug: studioState.standingsSlug || 'eng.1', includeStats: '1', includeLeaders: '1' });
+          if (studioState.standingsSeason) p.set('season', studioState.standingsSeason);
+          if (forceRefresh) p.set('nocache', '1');
+          const res = await fetch(`/api/standings?${p.toString()}`);
+          if (res.ok) studioState.standingsData = await res.json();
+        }
+        if (getStandingsRenderer()) {
+          const cap = getStandingsRenderer().generateStandingsCaption({
+            template: studioState.template,
+            standingsData: studioState.standingsData || {},
+            seasonOverride: studioState.standingsSeason,
+            matchweekOverride: studioState.standingsMatchweek
+          });
+          studioState.captions = {
+            telegram: cap.fullCaption,
+            x: cap.xCaption,
+            facebook: cap.fullCaption,
+            instagram: cap.fullCaption,
+            youtube: cap.fullCaption,
+            tiktok: cap.xCaption
+          };
+        }
+      } catch (e) {
+        studioState.error = 'Unable to retrieve verified standings right now.';
+      } finally {
+        studioState.loadingStandings = false;
+        paintStudio();
+      }
+    }
+
+    onAct('refresh-standings', () => loadStudioStandingsData(true));
     onAct('refresh-feed', () => refreshStudioFeed(false));
     onAct('autofill-slate', () => { autoPopulateInitialSlate(); studioState.captions = buildLocalCaptionsFallback(); paintStudio(); triggerCrestPreloadForSelections(); });
     onAct('clear-slate', () => { studioState.selections = []; paintStudio(); });
@@ -2588,9 +2719,16 @@
 
     const ensureFreshCrestPage = async () => {
       try {
-        const loaded = await preloadOfficialCrests(studioState.selections);
-        if (loaded && Object.keys(loaded).length > 0) {
-          studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...loaded };
+        if (isStandingsGraphicTemplate(studioState.template) && getStandingsRenderer()) {
+          const loaded = await getStandingsRenderer().preloadStandingsCrestsAsDataUris(studioState.standingsData || {}, studioState.multiStandingsData || []);
+          if (loaded && Object.keys(loaded).length > 0) {
+            studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...loaded };
+          }
+        } else {
+          const loaded = await preloadOfficialCrests(studioState.selections);
+          if (loaded && Object.keys(loaded).length > 0) {
+            studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...loaded };
+          }
         }
       } catch (e) {}
       const fresh = renderStudioGraphicPages({
@@ -2609,7 +2747,11 @@
         tomorrowIso: studioState.feed && studioState.feed.tomorrowIso,
         nextTomorrowIso: studioState.feed && studioState.feed.nextTomorrowIso,
         inlineCrestMap: studioState.inlineCrestMap,
-        selections: studioState.selections
+        selections: studioState.selections,
+        standingsData: studioState.standingsData,
+        multiCompetitions: studioState.multiStandingsData,
+        standingsSeason: studioState.standingsSeason,
+        standingsMatchweek: studioState.standingsMatchweek
       });
       return fresh.pages[studioState.activePageIdx] || fresh.pages[0] || currentPage;
     };
@@ -2855,6 +2997,7 @@
   const api = {
     OFFICIAL_BRAND_COLORS,
     MEDIA_STUDIO_TEMPLATES,
+    STANDINGS_GRAPHIC_TEMPLATES: getStandingsRenderer() ? getStandingsRenderer().STANDINGS_GRAPHIC_TEMPLATES : {},
     EXPORT_DIMENSIONS,
     TIMEZONE_OPTIONS,
     formatKoClient,

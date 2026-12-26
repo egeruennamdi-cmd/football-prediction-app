@@ -18,6 +18,10 @@ import {
   syncTopTipsSnapshotsAndSettlement,
   readTopTipsState
 } from '../../functions/api/toptips/_topTipsEngine.js';
+import {
+  runScheduledStandingsSync,
+  getStandingsProviderHealth
+} from '../../functions/api/standings/_standingsEngine.js';
 
 export default {
   /**
@@ -36,6 +40,10 @@ export default {
         const ttSync = await syncTopTipsSnapshotsAndSettlement(env, { trigger: 'CRON' });
         ttMeta = ttSync.meta;
       }
+      const stSync = await runScheduledStandingsSync(env, { trigger: 'CRON', batchSize: 3 }).catch(err => ({
+        ok: false,
+        error: err && err.message ? err.message : 'Standings sync error'
+      }));
       console.log('[AI Scout Cron]', JSON.stringify({
         cron: event && event.cron ? event.cron : '*/15 * * * *',
         skipped: Boolean(res.skipped),
@@ -48,7 +56,11 @@ export default {
           newlyPublished: ttMeta.newlyPublished,
           newlySettled: ttMeta.newlySettled,
           totalSettled: ttMeta.totalSettledEver
-        } : null
+        } : null,
+        standingsSync: {
+          ok: Boolean(stSync && stSync.ok),
+          syncedBatch: stSync && Array.isArray(stSync.results) ? stSync.results.map(r => `${r.id}:${r.ok ? r.count : 'err'}`) : []
+        }
       }));
     }).catch(err => {
       console.error('[AI Scout Cron] Cycle error:', err && err.message ? err.message : err);
@@ -67,9 +79,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === '/health' || url.pathname === '/') {
-      const [state, ttState] = await Promise.all([
+      const [state, ttState, stHealth] = await Promise.all([
         readDiscoveryState(env && env.USERS_KV ? env.USERS_KV : null),
-        readTopTipsState(env && env.USERS_KV ? env.USERS_KV : null)
+        readTopTipsState(env && env.USERS_KV ? env.USERS_KV : null),
+        getStandingsProviderHealth(env)
       ]);
       const counts = computeDiscoveryCounts(state.fixturesMap, state.registrySnapshot);
       const tabCounts = computeCalendarTabCounts(state.fixturesMap);
@@ -89,6 +102,13 @@ export default {
           activeSnapshots: Object.keys(ttState.snapshotsMap || {}).length,
           settledTotal: Object.keys(ttState.settledMap || {}).length,
           lastSyncedAt: ttState.meta?.lastSyncedAt || null
+        },
+        standingsSummary: {
+          status: stHealth.status,
+          cachedCompetitionsCount: stHealth.cachedCompetitionsCount,
+          lastSuccessfulSyncAt: stHealth.syncState?.lastSuccessfulSyncAt || null,
+          nextScheduledSyncAt: stHealth.syncState?.nextScheduledSyncAt || null,
+          totalCycles: stHealth.syncState?.totalCycles || 0
         }
       }), {
         status: 200,

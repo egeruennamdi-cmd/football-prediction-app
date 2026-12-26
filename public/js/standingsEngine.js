@@ -1214,7 +1214,10 @@
             <span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:50%;background:#34d399;"></span> Conf. League</span>
             <span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:50%;background:#f87171;"></span> Relegation</span>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button id="btn-open-full-standings-centre" style="background:rgba(37,99,235,0.22);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;padding:4px 11px;border-radius:8px;font-size:0.72rem;cursor:pointer;font-weight:800;">
+              📊 Full Standings Centre →
+            </button>
             <button id="btn-sync-standings" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#cbd5e1;padding:4px 10px;border-radius:8px;font-size:0.72rem;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
               🔄 Refresh
             </button>
@@ -1228,8 +1231,20 @@
       // Event handlers
       const closeBtn = content.querySelector('#cls-standings-modal');
       const okBtn = content.querySelector('#btn-standings-ok');
+      const fullCentreBtn = content.querySelector('#btn-open-full-standings-centre');
       if (closeBtn) closeBtn.addEventListener('click', () => modal.remove());
       if (okBtn) okBtn.addEventListener('click', () => modal.remove());
+      if (fullCentreBtn) {
+        fullCentreBtn.addEventListener('click', () => {
+          modal.remove();
+          if (typeof window !== 'undefined') {
+            if (window.StandingsIntelligenceCentre && typeof window.StandingsIntelligenceCentre.selectCompetition === 'function') {
+              window.StandingsIntelligenceCentre.selectCompetition(currentActiveLeague, { league: currentActiveLeague, country: countryName || '', name: currentActiveLeague });
+            }
+            if (typeof window.navigateTo === 'function') window.navigateTo('/standings');
+          }
+        });
+      }
 
       const btnConfirmed = content.querySelector('#btn-mode-confirmed');
       const btnLive = content.querySelector('#btn-mode-live');

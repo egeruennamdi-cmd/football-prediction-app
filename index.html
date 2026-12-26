@@ -444,6 +444,13 @@
                       <span class="mega-menu-desc">Verified scores &amp; audited prediction results</span>
                     </div>
                   </a>
+                  <a href="/standings" class="mega-menu-item nav-dropdown-item">
+                    <span class="mega-menu-icon" style="background: rgba(56, 189, 248, 0.16); color: #38bdf8;">🏆</span>
+                    <div class="mega-menu-text">
+                      <span class="mega-menu-title">Standings Intelligence Centre</span>
+                      <span class="mega-menu-desc">Live league tables, groups, cups &amp; stats</span>
+                    </div>
+                  </a>
                   <a href="/watchlist" class="mega-menu-item nav-dropdown-item">
                     <span class="mega-menu-icon" style="background: rgba(251, 191, 36, 0.15); color: #fde047;">⭐</span>
                     <div class="mega-menu-text">
@@ -460,6 +467,8 @@
                   <span>Explore All 16+ Sports Intelligence Tools</span> <span>→</span>
                 </a>
                 <div class="mega-menu-quick-links">
+                  <a href="/standings">Standings</a>
+                  <span>•</span>
                   <a href="/leagues">Leagues Hub</a>
                   <span>•</span>
                   <a href="/teams">Teams Hub</a>
@@ -662,6 +671,10 @@
           <a href="/results" onclick="toggleMobileDrawer(); if(typeof navigateTo==='function'){navigateTo('/results'); return false;}"
             style="color: #e2e8f0; font-size: 0.88rem; text-decoration: none; font-weight: 700; padding: 9px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); display: flex; align-items: center; gap: 10px; min-height: 42px; box-sizing: border-box;">
             <span>📅</span> <span>Results &amp; Ledger</span>
+          </a>
+          <a href="/standings" onclick="toggleMobileDrawer(); if(typeof navigateTo==='function'){navigateTo('/standings'); return false;}"
+            style="color: #e2e8f0; font-size: 0.88rem; text-decoration: none; font-weight: 700; padding: 9px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); display: flex; align-items: center; gap: 10px; min-height: 42px; box-sizing: border-box;">
+            <span>🏆</span> <span>Standings Centre</span>
           </a>
           <a href="/watchlist" onclick="toggleMobileDrawer(); if(typeof navigateTo==='function'){navigateTo('/watchlist'); return false;}"
             style="color: #e2e8f0; font-size: 0.88rem; text-decoration: none; font-weight: 700; padding: 9px 12px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); display: flex; align-items: center; gap: 10px; min-height: 42px; box-sizing: border-box;">
@@ -3558,6 +3571,9 @@
 
   <!-- --- PAGE VIEW: DEDICATED RESULTS & AUDIT LEDGER --- -->
   <main id="view-results" class="page-view container" style="display: none; padding-top: 24px;"></main>
+
+  <!-- --- PAGE VIEW: DEDICATED DYNAMIC LEAGUE & TOURNAMENT STANDINGS INTELLIGENCE CENTRE --- -->
+  <main id="view-standings" class="page-view container" style="display: none; padding-top: 24px;"></main>
 
   <!-- --- PAGE VIEW: DEDICATED SAVED WATCHLIST & ALERTS --- -->
   <main id="view-watchlist" class="page-view container" style="display: none; padding-top: 24px;"></main>
@@ -9927,18 +9943,20 @@
   <script defer src="/js/templateBrandIdentity.js?v=20261213_brand_v1"></script>
   <script defer src="/js/competitionThemeEngine.js?v=20261213_fullslate_v1"></script>
   <script defer src="/js/universalCompetitionRegistry.js?v=20261208_ucr_v1"></script>
+  <script defer src="/js/standingsGraphicsRenderer.js?v=20261226_standings_v1"></script>
+  <script defer src="/js/standingsIntelligenceEngine.js?v=20261226_standings_v1"></script>
   <script defer src="/js/aiScoutDiscoveryEngine.js?v=20261209_aiscout_v1"></script>
   <script defer src="/js/matchDiscoveryCalendarEngine.js?v=20261211_cal_v1"></script>
-  <script defer src="/js/resultsCentreEngine.js?v=20261213_fullslate_v1"></script>
+  <script defer src="/js/resultsCentreEngine.js?v=20261226_standings_v1"></script>
   <script defer src="/js/leagueFixturesGraphics.js?v=20261214_fullslate_v1"></script>
-  <script defer src="/js/selectionsMediaStudioEngine.js?v=20261213_date_v1"></script>
+  <script defer src="/js/selectionsMediaStudioEngine.js?v=20261226_standings_v1"></script>
   <script defer src="/js/matchMarketIntelligenceEngine.js?v=20261116_mmie_v1"></script>
   <script defer src="/js/intelligentMarketRotationEngine.js?v=20261120_imre_v1"></script>
   <script defer src="/js/ui.js?v=20261120_imre_v1"></script>
-  <script defer src="/js/pages.js?v=20261211_cal_v1"></script>
+  <script defer src="/js/pages.js?v=20261226_standings_v1"></script>
   <script defer src="/js/authEntry.js?v=20261116_public_ux_v1"></script>
-  <script defer src="/js/router.js?v=20261211_cal_v1"></script>
-  <script defer src="/js/standingsEngine.js?v=20261102_standings_v1"></script>
+  <script defer src="/js/router.js?v=20261226_standings_v1"></script>
+  <script defer src="/js/standingsEngine.js?v=20261226_standings_v1"></script>
   <script defer src="/js/telegramPublisher.js?v=20261213_mkt_v1"></script>
   <script defer src="/js/dashboard.js?v=20261212_media_v1"></script>
   <script defer src="/js/fanArenaEngine.js?v=20261111_fan_v4"></script>

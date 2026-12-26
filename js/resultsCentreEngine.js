@@ -200,6 +200,12 @@
     groupByKickoffTime: true,
     seasonOverride: '',
     roundOverride: '',
+    standingsSlug: 'eng.1',
+    standingsSeason: '',
+    standingsMatchweek: '',
+    standingsData: null,
+    multiStandingsData: [],
+    loadingStandings: false,
     activePageIndex: 0,
     lastPages: [],
     headline: '',
@@ -1272,8 +1278,35 @@
    * window.CompetitionThemeEngine (supporting kickoff-time grouping & adaptive multi-page pagination),
    * while preserving all 7 core templates 100% identically.
    */
+  function getStandingsRenderer() {
+    return root.StandingsGraphicsRenderer || (typeof globalThis !== 'undefined' ? globalThis.StandingsGraphicsRenderer : null);
+  }
+
+  function isStandingsGraphicTemplate(templateId) {
+    const sr = getStandingsRenderer();
+    return Boolean(sr && typeof sr.isStandingsTemplate === 'function' && sr.isStandingsTemplate(templateId));
+  }
+
   function generateResultsGraphicPages(config = {}) {
     const rawTpl = String(config.template || 'multi_competition_daily');
+    if (isStandingsGraphicTemplate(rawTpl)) {
+      const sr = getStandingsRenderer();
+      return sr.renderStandingsGraphicPages({
+        template: rawTpl,
+        orientation: config.orientation || 'long_format',
+        themeOverride: config.themeOverride || 'auto',
+        headline: config.headline || '',
+        subtitle: config.subtitle !== undefined && config.subtitle !== 'ACROSS COMPETITIONS' ? config.subtitle : '',
+        seasonOverride: config.season || config.seasonOverride || '',
+        matchweekOverride: config.round || config.matchweek || config.matchweekOverride || '',
+        date: config.date || getRelativeIsoDate(0),
+        competitionMeta: config.competitionMeta || null,
+        competitionName: config.competitionName || '',
+        standingsData: config.standingsData || adminState.standingsData || {},
+        multiCompetitions: config.multiCompetitions || adminState.multiStandingsData || [],
+        inlineCrestMap: config.inlineCrestMap || {}
+      });
+    }
     const themeOverride = config.themeOverride || 'auto';
     if (isCompetitionThemedTemplate(rawTpl, themeOverride) && root.CompetitionThemeEngine && typeof root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages === 'function') {
       const rawMatches = Array.isArray(config.matches) ? config.matches : [];
@@ -1313,6 +1346,11 @@
    * Uses ONLY actual verified text, scores, team names, and competitions. Never fabricates data.
    */
   function generateResultsGraphicSvg(config = {}) {
+    if (isStandingsGraphicTemplate(config.template)) {
+      const pages = generateResultsGraphicPages(config);
+      const idx = Math.min(Math.max(0, Number(config.pageIndex || 0)), pages.length - 1);
+      return pages[idx] || pages[0];
+    }
     if (isCompetitionThemedTemplate(config.template, config.themeOverride) && root.CompetitionThemeEngine && typeof root.CompetitionThemeEngine.renderCompetitionLeaguePhasePages === 'function') {
       const pages = generateResultsGraphicPages(config);
       const idx = Math.min(Math.max(0, Number(config.pageIndex || 0)), pages.length - 1);
@@ -2524,23 +2562,26 @@
     const dateIso = adminState.selectedDate || getRelativeIsoDate(0);
 
     const singleMeta = adminState.selectedSingleCompetitionMeta || null;
+    const standingsMode = isStandingsGraphicTemplate(adminState.template);
     const pages = generateResultsGraphicPages({
       template: adminState.template,
       orientation: adminState.orientation,
       themeOverride: adminState.themeOverride,
       timezone: adminState.timezone,
-      season: adminState.seasonOverride || (singleMeta && singleMeta.seasonDisplay) || '',
-      round: adminState.roundOverride,
+      season: adminState.seasonOverride || (standingsMode ? adminState.standingsSeason : '') || (singleMeta && singleMeta.seasonDisplay) || '',
+      round: adminState.roundOverride || (standingsMode ? adminState.standingsMatchweek : ''),
       competitionId: singleMeta ? singleMeta.id : undefined,
-      competitionSlug: singleMeta ? singleMeta.slug : '',
-      competitionName: singleMeta ? singleMeta.name : '',
+      competitionSlug: singleMeta ? singleMeta.slug : (standingsMode ? adminState.standingsSlug : ''),
+      competitionName: singleMeta ? singleMeta.name : (standingsMode ? (adminState.standingsData?.competition?.name || '') : ''),
       competitionMeta: singleMeta,
       date: dateIso,
       headline: adminState.headline,
       subtitle: adminState.subtitle,
       matches: selectedMatches,
       competitionOrder: adminState.competitionOrder,
-      matchOrderByComp: adminState.matchOrderByComp
+      matchOrderByComp: adminState.matchOrderByComp,
+      standingsData: adminState.standingsData,
+      multiCompetitions: adminState.multiStandingsData
     });
 
     adminState.lastPages = pages;
@@ -2550,14 +2591,24 @@
     adminState.lastSvg = rendered.svg;
 
     if (forceRegenerateCaption || !adminState.captionManuallyEdited) {
-      const capObj = generateResultsCaption({
-        date: dateIso,
-        headline: adminState.headline,
-        matches: selectedMatches,
-        competitionOrder: adminState.competitionOrder,
-        matchOrderByComp: adminState.matchOrderByComp
-      });
-      adminState.caption = capObj.fullCaption;
+      if (standingsMode && getStandingsRenderer()) {
+        const capObj = getStandingsRenderer().generateStandingsCaption({
+          template: adminState.template,
+          standingsData: adminState.standingsData || {},
+          seasonOverride: adminState.seasonOverride || adminState.standingsSeason,
+          matchweekOverride: adminState.roundOverride || adminState.standingsMatchweek
+        });
+        adminState.caption = capObj.fullCaption;
+      } else {
+        const capObj = generateResultsCaption({
+          date: dateIso,
+          headline: adminState.headline,
+          matches: selectedMatches,
+          competitionOrder: adminState.competitionOrder,
+          matchOrderByComp: adminState.matchOrderByComp
+        });
+        adminState.caption = capObj.fullCaption;
+      }
     }
 
     return rendered;
@@ -2788,6 +2839,10 @@
                     <optgroup label="Standard Results Templates">
                       ${Object.values(GRAPHIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${adminState.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
                     </optgroup>
+                    ${getStandingsRenderer() ? `
+                    <optgroup label="📊 Standings &amp; Statistical Intelligence (9 Formats)">
+                      ${Object.values(getStandingsRenderer().STANDINGS_GRAPHIC_TEMPLATES).map(t => `<option value="${escapeHtml(t.id)}" ${adminState.template === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+                    </optgroup>` : ''}
                   </select>
                 </div>
                 <div>
@@ -2835,6 +2890,44 @@
                     style="width:100%;box-sizing:border-box;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px 10px;border-radius:8px;font-size:0.78rem;font-weight:700;">
                 </div>
               </div>
+              ${isStandingsGraphicTemplate(adminState.template) ? `
+                <div id="rc-admin-standings-controls" style="margin-top:12px;padding:12px;border-radius:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.32);">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                    <span style="font-size:0.74rem;font-weight:900;color:#6ee7b7;text-transform:uppercase;">📊 Standings Graphic Data Source (Manual Approval Required)</span>
+                    <button type="button" onclick="window.FootballResultsCentreEngine.adminLoadStandingsData(true)" class="btn btn-secondary" style="font-size:0.7rem;padding:4px 10px;">
+                      ${adminState.loadingStandings ? '⏳ Loading…' : '🔄 Sync Verified Standings'}
+                    </button>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <div>
+                      <label style="display:block;font-size:0.68rem;color:#94a3b8;font-weight:700;margin-bottom:3px;">Competition (Top Leagues &amp; Country Directory)</label>
+                      <select id="rc-admin-standings-comp" onchange="window.FootballResultsCentreEngine.adminSetStandingsConfig(this.value, null, null)"
+                        style="width:100%;background:#0b1224;border:1px solid rgba(56,189,248,0.4);color:#ffffff;padding:6px 8px;border-radius:8px;font-size:0.74rem;font-weight:700;">
+                        ${(root.StandingsIntelligenceCentre ? root.StandingsIntelligenceCentre.getUnifiedCompetitionsList().filter(c => c.espnSlug) : [
+                          { espnSlug: 'eng.1', name: 'Premier League', country: 'England' },
+                          { espnSlug: 'esp.1', name: 'LaLiga', country: 'Spain' },
+                          { espnSlug: 'ita.1', name: 'Serie A', country: 'Italy' },
+                          { espnSlug: 'ger.1', name: 'Bundesliga', country: 'Germany' },
+                          { espnSlug: 'fra.1', name: 'Ligue 1', country: 'France' },
+                          { espnSlug: 'uefa.champions', name: 'UEFA Champions League', country: 'Europe' },
+                          { espnSlug: 'uefa.europa', name: 'UEFA Europa League', country: 'Europe' },
+                          { espnSlug: 'uefa.europa.conf', name: 'UEFA Conference League', country: 'Europe' },
+                          { espnSlug: 'fifa.world', name: 'FIFA World Cup', country: 'World' },
+                          { espnSlug: 'caf.nations', name: 'Africa Cup of Nations', country: 'Africa' }
+                        ]).map(c => `<option value="${escapeHtml(c.espnSlug)}" ${adminState.standingsSlug === c.espnSlug ? 'selected' : ''}>${escapeHtml(c.name)} (${escapeHtml(c.country)})</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label style="display:block;font-size:0.68rem;color:#94a3b8;font-weight:700;margin-bottom:3px;">Season (Verified)</label>
+                      <select id="rc-admin-standings-season" onchange="window.FootballResultsCentreEngine.adminSetStandingsConfig(null, this.value, null)"
+                        style="width:100%;background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:6px 8px;border-radius:8px;font-size:0.74rem;font-weight:700;">
+                        <option value="">Current Season</option>
+                        ${((adminState.standingsData && adminState.standingsData.availableSeasons) || []).map(s => `<option value="${s.year}" ${String(adminState.standingsSeason) === String(s.year) ? 'selected' : ''}>${escapeHtml(s.displayName)}</option>`).join('')}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
             </div>
 
             <!-- 2. Verified Competitions & Individual Match Selection + Reordering -->
@@ -3373,12 +3466,70 @@
     renderAdminStudioDom();
   }
 
+  async function adminLoadStandingsData(forceRefresh = false) {
+    adminState.loadingStandings = true;
+    renderAdminStudioDom();
+    try {
+      if (adminState.template === 'multi_competition_standings') {
+        const res = await fetch('/api/standings?mode=multi&slugs=eng.1,esp.1,ita.1,ger.1,fra.1&top=5');
+        if (res.ok) {
+          const j = await res.json();
+          adminState.multiStandingsData = Array.isArray(j.competitions) ? j.competitions : [];
+        }
+      } else {
+        const params = new URLSearchParams({ slug: adminState.standingsSlug || 'eng.1', includeStats: '1', includeLeaders: '1' });
+        if (adminState.standingsSeason) params.set('season', adminState.standingsSeason);
+        if (forceRefresh) params.set('nocache', '1');
+        const res = await fetch(`/api/standings?${params.toString()}`);
+        if (res.ok) {
+          adminState.standingsData = await res.json();
+        }
+      }
+      adminState.captionManuallyEdited = false;
+    } catch (e) {
+      adminState.statusMessage = 'Unable to load verified standings right now.';
+      adminState.statusTone = 'error';
+    } finally {
+      adminState.loadingStandings = false;
+      renderAdminStudioDom();
+    }
+  }
+
+  function adminSetStandingsConfig(slug, season, matchweek) {
+    if (slug !== null && slug !== undefined) adminState.standingsSlug = String(slug);
+    if (season !== null && season !== undefined) adminState.standingsSeason = String(season);
+    if (matchweek !== null && matchweek !== undefined) adminState.standingsMatchweek = String(matchweek);
+    adminState.activePageIndex = 0;
+    adminLoadStandingsData(false);
+  }
+
+  function adminLaunchStandingsGraphic({ template = 'individual_league_standings', slug = 'eng.1', season = '', standingsData = null } = {}) {
+    adminState.studioMode = 'COMPLETED_RESULTS';
+    adminState.template = isStandingsGraphicTemplate(template) ? template : 'individual_league_standings';
+    adminState.standingsSlug = slug || 'eng.1';
+    adminState.standingsSeason = season ? String(season) : '';
+    if (standingsData) adminState.standingsData = standingsData;
+    adminState.orientation = 'long_format';
+    adminState.activePageIndex = 0;
+    adminState.captionManuallyEdited = false;
+    if (!standingsData) adminLoadStandingsData(false);
+    else renderAdminStudioDom();
+  }
+
   function adminSetTemplate(templateId) {
-    const tplObj = GRAPHIC_TEMPLATES[templateId] || COMPETITION_SPECIFIC_TEMPLATES[templateId];
+    const sr = getStandingsRenderer();
+    const tplObj = GRAPHIC_TEMPLATES[templateId] || COMPETITION_SPECIFIC_TEMPLATES[templateId] || (sr && sr.STANDINGS_GRAPHIC_TEMPLATES[templateId]);
     if (!tplObj) return;
     adminState.template = templateId;
     adminState.orientation = tplObj.defaultOrientation || adminState.orientation;
     adminState.activePageIndex = 0;
+    if (isStandingsGraphicTemplate(templateId)) {
+      if ((templateId === 'multi_competition_standings' && adminState.multiStandingsData.length === 0) ||
+          (templateId !== 'multi_competition_standings' && !adminState.standingsData)) {
+        adminLoadStandingsData(false);
+        return;
+      }
+    }
     renderAdminStudioDom();
   }
 
@@ -3715,6 +3866,7 @@
     SUPPORTED_COMPETITIONS,
     GRAPHIC_TEMPLATES,
     COMPETITION_SPECIFIC_TEMPLATES,
+    STANDINGS_GRAPHIC_TEMPLATES: getStandingsRenderer() ? getStandingsRenderer().STANDINGS_GRAPHIC_TEMPLATES : {},
     EXPORT_DIMENSIONS,
     STATUS_META,
     TIMEZONE_OPTIONS,
@@ -3765,6 +3917,9 @@
     adminMoveCompetition,
     adminMoveMatch,
     adminSetTemplate,
+    adminSetStandingsConfig,
+    adminLoadStandingsData,
+    adminLaunchStandingsGraphic,
     adminSetOrientation,
     adminSetThemeOverride,
     adminSetSeasonRound,

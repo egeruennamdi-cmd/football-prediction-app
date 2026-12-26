@@ -683,12 +683,20 @@
               </div>
             </div>
 
-            <a href="/predictions?leagueId=${canonicalId}" 
-               onclick="if(typeof window.navigateToLeaguePredictions==='function'){window.navigateToLeaguePredictions('${canonicalId}','${escapeQuotes(leagueName)}','${escapeQuotes(countryName)}'); return false;} window.navigateTo('/predictions?leagueId=${canonicalId}'); return false;" 
-               class="btn btn-secondary" 
-               style="width: 100%; text-align: center; display: block; font-size: 0.8rem; font-weight: 700; padding: 9px; border-radius: 8px;">
-              View League Predictions →
-            </a>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <a href="/predictions?leagueId=${canonicalId}" 
+                 onclick="if(typeof window.navigateToLeaguePredictions==='function'){window.navigateToLeaguePredictions('${canonicalId}','${escapeQuotes(leagueName)}','${escapeQuotes(countryName)}'); return false;} window.navigateTo('/predictions?leagueId=${canonicalId}'); return false;" 
+                 class="btn btn-secondary" 
+                 style="text-align: center; display: block; font-size: 0.78rem; font-weight: 700; padding: 9px 6px; border-radius: 8px;">
+                Predictions →
+              </a>
+              <a href="/standings/${encodeURIComponent(canonicalId)}"
+                 onclick="if(window.StandingsIntelligenceCentre){window.StandingsIntelligenceCentre.selectCompetition('${escapeQuotes(canonicalId)}',{league:'${escapeQuotes(leagueName)}',country:'${escapeQuotes(countryName)}',name:'${escapeQuotes(leagueName)}'});} if(typeof window.navigateTo==='function'){window.navigateTo('/standings'); return false;}"
+                 class="btn btn-primary"
+                 style="text-align: center; display: block; font-size: 0.78rem; font-weight: 800; padding: 9px 6px; border-radius: 8px; text-decoration: none;">
+                📊 Standings →
+              </a>
+            </div>
           </div>
           `;
         }).join('')}
@@ -1218,6 +1226,17 @@
     }
   }
 
+  function renderStandingsPage(slugOrMeta = null) {
+    if (window.StandingsIntelligenceCentre && typeof window.StandingsIntelligenceCentre.mount === 'function') {
+      window.StandingsIntelligenceCentre.mount('view-standings', slugOrMeta);
+    } else {
+      const el = document.getElementById('view-standings');
+      if (el) {
+        el.innerHTML = '<div class="glass-card" style="padding:36px;text-align:center;color:#cbd5e1;">Loading Standings Intelligence Centre…</div>';
+      }
+    }
+  }
+
   // Window Exports
   window.renderMatchDetailPage = renderMatchDetailPage;
   window.renderMatchesDiscoveryPage = renderMatchesDiscoveryPage;
@@ -1225,6 +1244,7 @@
   window.renderTeamsPage = renderTeamsPage;
   window.renderAiScoutPage = renderAiScoutPage;
   window.renderResultsPage = renderResultsPage;
+  window.renderStandingsPage = renderStandingsPage;
   window.renderWatchlistPage = renderWatchlistPage;
   window.toggleWatchlist = toggleWatchlist;
   window.clearUserWatchlist = clearUserWatchlist;

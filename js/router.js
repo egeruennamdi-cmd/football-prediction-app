@@ -253,6 +253,16 @@
       title: 'Football Results Centre — DeepPredictBet',
       navKey: 'results'
     },
+    '/standings': {
+      viewId: 'view-standings',
+      title: 'Dynamic League & Tournament Standings Intelligence Centre — DeepPredictBet',
+      navKey: 'standings'
+    },
+    '/standings-centre': {
+      viewId: 'view-standings',
+      title: 'Dynamic League & Tournament Standings Intelligence Centre — DeepPredictBet',
+      navKey: 'standings'
+    },
     '/watchlist': {
       viewId: 'view-watchlist',
       title: 'Match Watchlist & Alerts — DeepPredictBet',
@@ -482,6 +492,24 @@
           leagueId: leagueId,
           title: `League Intelligence (${leagueId}) — DeepPredictBet`,
           navKey: 'leagues'
+        }
+      };
+    }
+
+    // B2. Standings Intelligence Detail (/standings/:slug — supports canonical slugs like eng.1, uefa.champions, fifa.world)
+    const standingsDetailRegex = /^\/standings\/([a-zA-Z0-9_\-:.%]+)$/i;
+    const standingsDetailExec = norm.match(standingsDetailRegex);
+    if (standingsDetailExec) {
+      let standingsSlug = standingsDetailExec[1];
+      try { standingsSlug = decodeURIComponent(standingsSlug); } catch (e) {}
+      return {
+        path: norm,
+        config: {
+          viewId: 'view-standings',
+          isStandingsDetail: true,
+          standingsSlug,
+          title: `Standings Intelligence (${standingsSlug}) — DeepPredictBet`,
+          navKey: 'standings'
         }
       };
     }
@@ -780,6 +808,8 @@
       window.renderAiScoutPage();
     } else if (targetViewId === 'view-results' && typeof window.renderResultsPage === 'function') {
       window.renderResultsPage();
+    } else if (targetViewId === 'view-standings' && typeof window.renderStandingsPage === 'function') {
+      window.renderStandingsPage(config.isStandingsDetail ? config.standingsSlug : null);
     } else if (targetViewId === 'view-watchlist' && typeof window.renderWatchlistPage === 'function') {
       window.renderWatchlistPage();
     }
