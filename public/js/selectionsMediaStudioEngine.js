@@ -1192,7 +1192,8 @@
         date: config.baseDate || config.todayIso || '',
         standingsData: config.standingsData || studioState.standingsData || {},
         multiCompetitions: config.multiCompetitions || studioState.multiStandingsData || [],
-        inlineCrestMap: config.inlineCrestMap || {}
+        inlineCrestMap: config.inlineCrestMap || {},
+        embedOnly: Boolean(config.embedOnly)
       });
       const tplDef = sr.STANDINGS_GRAPHIC_TEMPLATES[config.template];
       return {
@@ -1656,15 +1657,20 @@
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(String(svgString || ''));
   }
 
-  function exportSvgToPngDataUrl(svgString, width, height) {
+  async function exportSvgToPngDataUrl(svgString, width, height) {
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+    if (exporter && typeof exporter.svgToPngBlob === 'function' && typeof document !== 'undefined') {
+      const { blob } = await exporter.svgToPngBlob(svgString, width || 1080, height || 1350, { bgColor: '#040914' });
+      const dataUrl = await exporter.blobToDataUrl(blob);
+      if (dataUrl) return dataUrl;
+    }
     return new Promise((resolve, reject) => {
       if (typeof document === 'undefined' || typeof Image === 'undefined') {
         reject(new Error('Canvas PNG export requires browser DOM.'));
         return;
       }
       const img = new Image();
-      const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+      const svgB64 = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(String(svgString || ''))))}`;
       img.onload = () => {
         try {
           const canvas = document.createElement('canvas');
@@ -1674,18 +1680,15 @@
           ctx.fillStyle = '#040914';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          URL.revokeObjectURL(url);
           resolve(canvas.toDataURL('image/png'));
         } catch (err) {
-          URL.revokeObjectURL(url);
           reject(err);
         }
       };
-      img.onerror = (e) => {
-        URL.revokeObjectURL(url);
+      img.onerror = () => {
         reject(new Error('Failed to rasterize SVG graphic into PNG.'));
       };
-      img.src = url;
+      img.src = svgB64;
     });
   }
 
@@ -1753,7 +1756,9 @@
     standingsMatchweek: '',
     standingsData: null,
     multiStandingsData: [],
+    standingsLogoAudit: null,
     loadingStandings: false,
+    exportingFormat: null,
     activePageIdx: 0,
     activeCaptionChannel: 'telegram',
     activeBottomTab: 'drafts',
@@ -2154,6 +2159,20 @@
                       <input type="text" data-ms-field="standingsMatchweek" value="${escHtml(studioState.standingsMatchweek)}" placeholder="Auto Matchweek" style="background:#0b1325;color:#fff;border:1px solid rgba(148,163,184,0.3);border-radius:7px;padding:6px;font-size:0.74rem;">
                     </label>
                   </div>
+                  ${(() => {
+                    const missingFromApi = (studioState.standingsData && Array.isArray(studioState.standingsData.missingLogoMappings)) ? studioState.standingsData.missingLogoMappings : [];
+                    const missingFromLoad = (studioState.standingsLogoAudit && Array.isArray(studioState.standingsLogoAudit.missing)) ? studioState.standingsLogoAudit.missing : [];
+                    const allMissing = [...missingFromApi, ...missingFromLoad.filter(m => !missingFromApi.some(a => String(a.teamId || '') === String(m.teamId || '') && a.name === m.name))];
+                    if (allMissing.length > 0) {
+                      return `<div style="margin-top:8px;padding:6px 9px;border-radius:7px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.38);font-size:0.68rem;color:#fde68a;">
+                        <strong>⚠️ Admin Logo Review (${allMissing.length}):</strong> Clean neutral shield used for ${allMissing.slice(0, 4).map(m => `${escHtml(m.name)}${m.teamId ? ` (#${escHtml(m.teamId)})` : ''}`).join(', ')}.
+                      </div>`;
+                    }
+                    if (studioState.standingsLogoAudit && studioState.standingsLogoAudit.loaded > 0) {
+                      return `<div style="margin-top:7px;font-size:0.68rem;color:#6ee7b7;font-weight:700;">✓ Official Club Logos Verified &amp; Embedded (${studioState.standingsLogoAudit.loaded}/${studioState.standingsLogoAudit.total}) via Stable Team ID</div>`;
+                    }
+                    return '';
+                  })()}
                 </div>
               ` : ''}
             </div>
@@ -2338,8 +2357,9 @@
                     <span style="font-size:0.74rem; font-weight:800; color:#cbd5e1;">Slide ${studioState.activePageIdx + 1} / ${renderOut.totalPages}</span>
                     <button type="button" data-ms-action="next-page" style="background:rgba(255,255,255,0.08); color:#fff; border:none; border-radius:6px; padding:5px 9px; font-size:0.74rem; cursor:pointer;">▶</button>
                   ` : ''}
-                  <button type="button" data-ms-action="download-png" style="background:linear-gradient(135deg,#10b981,#059669); color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer;">📥 Download PNG</button>
-                  <button type="button" data-ms-action="download-svg" style="background:rgba(59,130,246,0.22); color:#93c5fd; border:1px solid rgba(59,130,246,0.45); border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer;">📥 Download SVG</button>
+                  <button type="button" data-ms-action="download-png" ${studioState.exportingFormat ? 'disabled' : ''} style="background:linear-gradient(135deg,#10b981,#059669); color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer; opacity:${studioState.exportingFormat ? '0.6' : '1'};">${studioState.exportingFormat === 'PNG' ? '⏳ Exporting PNG…' : '📥 Download PNG'}</button>
+                  <button type="button" data-ms-action="download-svg" ${studioState.exportingFormat ? 'disabled' : ''} style="background:rgba(59,130,246,0.22); color:#93c5fd; border:1px solid rgba(59,130,246,0.45); border-radius:8px; padding:6px 12px; font-size:0.74rem; font-weight:800; cursor:pointer; opacity:${studioState.exportingFormat ? '0.6' : '1'};">${studioState.exportingFormat === 'SVG' ? '⏳ Exporting SVG…' : '📥 Download SVG'}</button>
+                  <button type="button" data-ms-action="share-png" ${studioState.exportingFormat ? 'disabled' : ''} style="background:rgba(56,189,248,0.14); color:#7dd3fc; border:1px solid rgba(56,189,248,0.4); border-radius:8px; padding:6px 11px; font-size:0.74rem; font-weight:800; cursor:pointer; opacity:${studioState.exportingFormat ? '0.6' : '1'};">📱 Share / Save</button>
                 </div>
               </div>
 
@@ -2663,6 +2683,7 @@
 
     async function loadStudioStandingsData(forceRefresh = false) {
       studioState.loadingStandings = true;
+      studioState.standingsLogoAudit = null;
       paintStudio();
       try {
         if (studioState.template === 'multi_competition_standings') {
@@ -2678,8 +2699,9 @@
           const res = await fetch(`/api/standings?${p.toString()}`);
           if (res.ok) studioState.standingsData = await res.json();
         }
-        if (getStandingsRenderer()) {
-          const cap = getStandingsRenderer().generateStandingsCaption({
+        const sr = getStandingsRenderer();
+        if (sr) {
+          const cap = sr.generateStandingsCaption({
             template: studioState.template,
             standingsData: studioState.standingsData || {},
             seasonOverride: studioState.standingsSeason,
@@ -2693,6 +2715,16 @@
             youtube: cap.fullCaption,
             tiktok: cap.xCaption
           };
+          if (typeof sr.preloadStandingsCrestsAsDataUris === 'function') {
+            const loaded = await sr.preloadStandingsCrestsAsDataUris(
+              studioState.standingsData || {},
+              studioState.multiStandingsData || []
+            );
+            if (loaded && typeof loaded === 'object') {
+              studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...loaded };
+              if (loaded.__audit) studioState.standingsLogoAudit = loaded.__audit;
+            }
+          }
         }
       } catch (e) {
         studioState.error = 'Unable to retrieve verified standings right now.';
@@ -2717,12 +2749,13 @@
       } catch (e) {}
     });
 
-    const ensureFreshCrestPage = async () => {
+    const ensureFreshCrestPage = async ({ embedOnly = true } = {}) => {
       try {
         if (isStandingsGraphicTemplate(studioState.template) && getStandingsRenderer()) {
           const loaded = await getStandingsRenderer().preloadStandingsCrestsAsDataUris(studioState.standingsData || {}, studioState.multiStandingsData || []);
           if (loaded && Object.keys(loaded).length > 0) {
             studioState.inlineCrestMap = { ...studioState.inlineCrestMap, ...loaded };
+            if (loaded.__audit) studioState.standingsLogoAudit = loaded.__audit;
           }
         } else {
           const loaded = await preloadOfficialCrests(studioState.selections);
@@ -2747,6 +2780,7 @@
         tomorrowIso: studioState.feed && studioState.feed.tomorrowIso,
         nextTomorrowIso: studioState.feed && studioState.feed.nextTomorrowIso,
         inlineCrestMap: studioState.inlineCrestMap,
+        embedOnly: Boolean(embedOnly),
         selections: studioState.selections,
         standingsData: studioState.standingsData,
         multiCompetitions: studioState.multiStandingsData,
@@ -2756,26 +2790,88 @@
       return fresh.pages[studioState.activePageIdx] || fresh.pages[0] || currentPage;
     };
 
-    onAct('download-svg', async () => {
-      const targetPage = await ensureFreshCrestPage();
-      const filename = `deeppredictbet_${studioState.template}_slide${targetPage.pageNumber}.svg`;
-      triggerDownload(svgToUtf8DataUrl(targetPage.svg), filename);
-      studioState.notice = `Downloaded ${filename} (${targetPage.width}×${targetPage.height} with official club crests).`;
+    const runStudioPngExport = async (forceMobileSheet = false) => {
+      if (studioState.exportingFormat) return;
+      const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+      studioState.exportingFormat = 'PNG';
+      studioState.error = null;
+      studioState.notice = '⏳ Embedding official club logos & rendering high-resolution PNG…';
       paintStudio();
-    });
-
-    onAct('download-png', async () => {
       try {
-        const targetPage = await ensureFreshCrestPage();
-        const pngDataUrl = await exportSvgToPngDataUrl(targetPage.svg, targetPage.width, targetPage.height);
+        const targetPage = await ensureFreshCrestPage({ embedOnly: true });
         const filename = `deeppredictbet_${studioState.template}_slide${targetPage.pageNumber}.png`;
-        triggerDownload(pngDataUrl, filename);
-        studioState.notice = `Downloaded ${filename} (${targetPage.width}×${targetPage.height}px PNG with official club crests).`;
+        if (exporter && typeof exporter.runLockedExport === 'function') {
+          await exporter.runLockedExport('PNG', async () => {
+            return exporter.svgToPngBlob(targetPage.svg, targetPage.width, targetPage.height, { bgColor: '#040914' });
+          }, {
+            filename,
+            width: targetPage.width,
+            height: targetPage.height,
+            title: studioState.headline || 'DeepPredictBet Graphic',
+            forceMobileSheet: Boolean(forceMobileSheet),
+            onStatus: (msg, tone) => {
+              if (tone === 'error') { studioState.error = msg; studioState.notice = null; }
+              else { studioState.notice = msg; studioState.error = null; }
+            }
+          });
+        } else {
+          const pngDataUrl = await exportSvgToPngDataUrl(targetPage.svg, targetPage.width, targetPage.height);
+          triggerDownload(pngDataUrl, filename);
+          studioState.notice = `Downloaded ${filename} (${targetPage.width}×${targetPage.height}px PNG with official club crests).`;
+        }
       } catch (err) {
         studioState.error = `PNG export failed: ${err.message}`;
+        studioState.notice = null;
+      } finally {
+        studioState.exportingFormat = null;
+        paintStudio();
       }
+    };
+
+    const runStudioSvgExport = async (forceMobileSheet = false) => {
+      if (studioState.exportingFormat) return;
+      const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+      studioState.exportingFormat = 'SVG';
+      studioState.error = null;
+      studioState.notice = '⏳ Embedding official club logos into standalone SVG…';
       paintStudio();
-    });
+      try {
+        const targetPage = await ensureFreshCrestPage({ embedOnly: true });
+        const filename = `deeppredictbet_${studioState.template}_slide${targetPage.pageNumber}.svg`;
+        if (exporter && typeof exporter.runLockedExport === 'function') {
+          await exporter.runLockedExport('SVG', async () => {
+            const blob = exporter.createSvgBlob(targetPage.svg, targetPage.width, targetPage.height);
+            return { blob, width: targetPage.width, height: targetPage.height };
+          }, {
+            filename,
+            width: targetPage.width,
+            height: targetPage.height,
+            title: `${studioState.headline || 'DeepPredictBet Graphic'} (SVG)`,
+            forceMobileSheet: Boolean(forceMobileSheet),
+            onStatus: (msg, tone) => {
+              if (tone === 'error') { studioState.error = msg; studioState.notice = null; }
+              else { studioState.notice = msg; studioState.error = null; }
+            }
+          });
+        } else {
+          const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${targetPage.svg}`], { type: 'image/svg+xml;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          triggerDownload(url, filename);
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          studioState.notice = `Downloaded ${filename} (${targetPage.width}×${targetPage.height} with official club crests).`;
+        }
+      } catch (err) {
+        studioState.error = `SVG export failed: ${err.message}`;
+        studioState.notice = null;
+      } finally {
+        studioState.exportingFormat = null;
+        paintStudio();
+      }
+    };
+
+    onAct('download-svg', () => runStudioSvgExport(false));
+    onAct('download-png', () => runStudioPngExport(false));
+    onAct('share-png', () => runStudioPngExport(true));
 
     onAct('save-draft', async () => {
       try {

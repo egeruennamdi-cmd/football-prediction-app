@@ -1281,34 +1281,36 @@
     const page = pages[Math.min(Math.max(0, pageIndex), pages.length - 1)] || pages[0];
     const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(page.svg)}`;
 
-    if (typeof document === 'undefined' || typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-      return { ...page, pngDataUrl: null, svgDataUrl };
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+    if (exporter && typeof exporter.svgToPngBlob === 'function' && typeof document !== 'undefined') {
+      const { blob, width, height } = await exporter.svgToPngBlob(page.svg, page.width, page.height, { bgColor: '#050b18' });
+      const pngDataUrl = await exporter.blobToDataUrl(blob);
+      return { ...page, width, height, pngBlob: blob, pngDataUrl, svgDataUrl };
     }
 
-    const svgBlob = new Blob([page.svg], { type: 'image/svg+xml;charset=utf-8' });
-    const blobUrl = URL.createObjectURL(svgBlob);
-    try {
-      const pngDataUrl = await new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const canvas = document.createElement('canvas');
-            canvas.width = page.width;
-            canvas.height = page.height;
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#050b18';
-            ctx.fillRect(0, 0, page.width, page.height);
-            ctx.drawImage(img, 0, 0, page.width, page.height);
-            resolve(canvas.toDataURL('image/png'));
-          } catch (err) { reject(err); }
-        };
-        img.onerror = () => reject(new Error('Failed to rasterize League Fixtures SVG'));
-        img.src = blobUrl;
-      });
-      return { ...page, pngDataUrl, svgDataUrl };
-    } finally {
-      URL.revokeObjectURL(blobUrl);
+    if (typeof document === 'undefined' || typeof Image === 'undefined') {
+      return { ...page, pngBlob: null, pngDataUrl: null, svgDataUrl };
     }
+
+    const svgB64 = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(page.svg)))}`;
+    const pngDataUrl = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = page.width;
+          canvas.height = page.height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#050b18';
+          ctx.fillRect(0, 0, page.width, page.height);
+          ctx.drawImage(img, 0, 0, page.width, page.height);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (err) { reject(err); }
+      };
+      img.onerror = () => reject(new Error('Failed to rasterize League Fixtures SVG'));
+      img.src = svgB64;
+    });
+    return { ...page, pngBlob: null, pngDataUrl, svgDataUrl };
   }
 
   // ==========================================================================
@@ -2100,19 +2102,39 @@
     };
   }
 
-  async function downloadPng() {
+  async function downloadPng(forceMobileSheet = false) {
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
     try {
-      const rendered = await renderFixtureGraphicPngDataUrl(buildGraphicConfig(), state.activePageIndex);
-      const href = rendered.pngDataUrl || rendered.svgDataUrl;
-      const ext = rendered.pngDataUrl ? 'png' : 'svg';
-      const a = document.createElement('a');
-      a.href = href;
-      a.download = `deeppredictbet-fixtures-${state.selectedCompetitionSlug}-p${rendered.pageNumber}.${ext}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      state.statusMessage = `Downloaded ${ext.toUpperCase()} (${rendered.width}×${rendered.height}, Page ${rendered.pageNumber}/${rendered.totalPages}).`;
-      state.statusTone = 'success';
+      if (exporter && typeof exporter.runLockedExport === 'function') {
+        const cfg = buildGraphicConfig();
+        const filename = `deeppredictbet-fixtures-${state.selectedCompetitionSlug}-p${state.activePageIndex + 1}.png`;
+        await exporter.runLockedExport('PNG', async () => {
+          const rendered = await renderFixtureGraphicPngDataUrl(cfg, state.activePageIndex);
+          const blob = rendered.pngBlob || (rendered.pngDataUrl ? exporter.dataUrlToBlob(rendered.pngDataUrl, 'image/png') : null);
+          if (!blob) throw new Error('Unable to generate fixture PNG.');
+          return { blob, width: rendered.width, height: rendered.height };
+        }, {
+          filename,
+          title: `${state.selectedCompetitionMeta?.name || 'League'} Fixtures Graphic`,
+          forceMobileSheet: Boolean(forceMobileSheet),
+          onStatus: (msg, tone) => {
+            state.statusMessage = msg;
+            state.statusTone = tone;
+          }
+        });
+      } else {
+        const rendered = await renderFixtureGraphicPngDataUrl(buildGraphicConfig(), state.activePageIndex);
+        const href = rendered.pngDataUrl || rendered.svgDataUrl;
+        const ext = rendered.pngDataUrl ? 'png' : 'svg';
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = `deeppredictbet-fixtures-${state.selectedCompetitionSlug}-p${rendered.pageNumber}.${ext}`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        state.statusMessage = `Downloaded ${ext.toUpperCase()} (${rendered.width}×${rendered.height}, Page ${rendered.pageNumber}/${rendered.totalPages}).`;
+        state.statusTone = 'success';
+      }
       refreshParentAdminStudio();
     } catch (e) {
       state.statusMessage = `Export failed: ${e.message}`;
@@ -2121,18 +2143,44 @@
     }
   }
 
-  function downloadSvg() {
-    const pages = syncPreviewAndCaption(false);
-    const page = pages[state.activePageIndex] || pages[0];
-    const blob = new Blob([page.svg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `deeppredictbet-fixtures-${state.selectedCompetitionSlug}-p${page.pageNumber}.svg`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function downloadSvg(forceMobileSheet = false) {
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+    try {
+      const cfg = buildGraphicConfig();
+      const compLogoUrl = (cfg.competitionMeta && cfg.competitionMeta.logoUrl) || '';
+      const inlineCrestMap = await preloadFixtureImagesAsDataUris(cfg.fixtures || [], compLogoUrl);
+      const pages = generateLeagueFixturesGraphicPages({ ...cfg, inlineCrestMap });
+      const page = pages[state.activePageIndex] || pages[0];
+      const filename = `deeppredictbet-fixtures-${state.selectedCompetitionSlug}-p${page.pageNumber}.svg`;
+      if (exporter && typeof exporter.runLockedExport === 'function') {
+        await exporter.runLockedExport('SVG', async () => {
+          return { blob: exporter.createSvgBlob(page.svg, page.width, page.height), width: page.width, height: page.height };
+        }, {
+          filename,
+          title: `${state.selectedCompetitionMeta?.name || 'League'} Fixtures SVG`,
+          forceMobileSheet: Boolean(forceMobileSheet),
+          onStatus: (msg, tone) => {
+            state.statusMessage = msg;
+            state.statusTone = tone;
+          }
+        });
+      } else {
+        const blob = new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${page.svg}`], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+      refreshParentAdminStudio();
+    } catch (e) {
+      state.statusMessage = `SVG export failed: ${e.message}`;
+      state.statusTone = 'error';
+      refreshParentAdminStudio();
+    }
   }
 
   async function buildPublishPayload() {

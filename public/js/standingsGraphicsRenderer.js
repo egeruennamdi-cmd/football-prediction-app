@@ -130,6 +130,8 @@
   };
 
   const crestInlineCache = new Map();
+  const NEUTRAL_SHIELD_DATA_URI = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCIgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4Ij48cGF0aCBkPSJNMjQgNCBMNDAgMTAgTDQwIDI0IEM0MCAzMyAzMyA0MSAyNCA0NCBDMTUgNDEgOCAzMyA4IDI0IEw4IDEwIFoiIGZpbGw9IiMxZTI5M2IiIHN0cm9rZT0iIzY0NzQ4YiIgc3Ryb2tlLXdpZHRoPSIyIi8+PGNpcmNsZSBjeD0iMjQiIGN5PSIyMyIgcj0iNyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOTRhM2I4IiBzdHJva2Utd2lkdGg9IjEuOCIvPjwvc3ZnPg==';
+  const lastCrestAuditByComp = new Map();
 
   function escXml(str) {
     return String(str == null ? '' : str)
@@ -190,28 +192,73 @@
     };
   }
 
-  function renderCrestSvg(cx, cy, r, teamName, logoUrl, inlineCrestMap = {}) {
-    const uri = (inlineCrestMap && (inlineCrestMap[teamName] || (logoUrl && inlineCrestMap[logoUrl]))) ||
-      (typeof logoUrl === 'string' && /^data:image\//i.test(logoUrl) ? logoUrl : null);
-    const tint = teamAccent(teamName);
-    const abbr = escXml(teamInitials(teamName));
-    const clipId = `stClip_${Math.round(cx)}_${Math.round(cy)}_${abbr.replace(/[^A-Z0-9]/g, '')}`;
+  /**
+   * Resolves an official club crest strictly by stable team ID first, then verified logo URL,
+   * never substituting generic team initials, fabricated club badges, or unrelated clubs!
+   *
+   * Lookup priority:
+   *  1. Preloaded base64 data URI matched by stable provider teamId (`id:<teamId>`)
+   *  2. Preloaded base64 data URI matched by exact verified logo URL (`url:<logoUrl>`)
+   *  3. Preloaded base64 data URI matched by club name (only populated from that exact club record)
+   *  4. Direct verified HTTPS official provider URL (for live browser SVG preview while preloading)
+   *  5. Clean neutral vector shield fallback (zero letters/initials, zero fabricated colours)
+   */
+  function resolveOfficialCrestHref(teamId, teamName, logoUrl, inlineCrestMap = {}, { embedOnly = false } = {}) {
+    const cleanId = teamId != null && String(teamId).trim() ? String(teamId).trim() : '';
+    const cleanUrl = typeof logoUrl === 'string' && /^https?:\/\//i.test(logoUrl.trim()) ? logoUrl.trim() : '';
 
-    if (uri && /^data:image\//i.test(uri)) {
-      const d = r * 2;
+    if (inlineCrestMap && typeof inlineCrestMap === 'object') {
+      if (cleanId && /^data:image\//i.test(inlineCrestMap[`id:${cleanId}`] || '')) {
+        return { href: inlineCrestMap[`id:${cleanId}`], verified: true, embedded: true, matchedBy: 'teamId' };
+      }
+      if (cleanUrl && /^data:image\//i.test(inlineCrestMap[`url:${cleanUrl}`] || '')) {
+        return { href: inlineCrestMap[`url:${cleanUrl}`], verified: true, embedded: true, matchedBy: 'logoUrl' };
+      }
+      if (cleanUrl && /^data:image\//i.test(inlineCrestMap[cleanUrl] || '')) {
+        return { href: inlineCrestMap[cleanUrl], verified: true, embedded: true, matchedBy: 'logoUrl' };
+      }
+      if (teamName && /^data:image\//i.test(inlineCrestMap[teamName] || '')) {
+        return { href: inlineCrestMap[teamName], verified: true, embedded: true, matchedBy: 'teamName' };
+      }
+    }
+
+    if (typeof logoUrl === 'string' && /^data:image\//i.test(logoUrl) && logoUrl !== NEUTRAL_SHIELD_DATA_URI) {
+      return { href: logoUrl, verified: true, embedded: true, matchedBy: 'inlineDataUri' };
+    }
+
+    if (!embedOnly && cleanUrl) {
+      return { href: cleanUrl, verified: true, embedded: false, matchedBy: 'providerHttps' };
+    }
+
+    return { href: null, verified: false, embedded: false, matchedBy: 'neutralFallback' };
+  }
+
+  function renderCrestSvg(cx, cy, r, teamName, logoUrl, inlineCrestMap = {}, teamId = null, opts = {}) {
+    const resolved = resolveOfficialCrestHref(teamId, teamName, logoUrl, inlineCrestMap, opts);
+    const d = r * 2;
+    const safeIdAttr = teamId != null ? ` data-team-id="${escXml(String(teamId))}"` : '';
+
+    if (resolved.href) {
+      // Preserve authentic club crest aspect ratio without distorting or clipping non-circular crests!
+      const imgSize = Math.round(d * 0.96);
+      const half = imgSize / 2;
       return `
-        <g>
-          <circle cx="${cx}" cy="${cy}" r="${r + 1.5}" fill="#0a1224" stroke="rgba(255,255,255,0.18)" stroke-width="1.2"/>
-          <clipPath id="${clipId}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>
-          <image href="${escXml(uri)}" xlink:href="${escXml(uri)}" x="${cx - r}" y="${cy - r}" width="${d}" height="${d}" preserveAspectRatio="xMidYMid meet" clip-path="url(#${clipId})"/>
+        <g${safeIdAttr} data-logo-source="${escXml(resolved.matchedBy)}" data-logo-verified="true">
+          <circle cx="${cx}" cy="${cy}" r="${r + 2.2}" fill="rgba(15,23,42,0.72)" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>
+          <image href="${escXml(resolved.href)}" xlink:href="${escXml(resolved.href)}" x="${(cx - half).toFixed(1)}" y="${(cy - half).toFixed(1)}" width="${imgSize}" height="${imgSize}" preserveAspectRatio="xMidYMid meet"/>
         </g>
       `;
     }
+
+    // Clean, neutral shield fallback (NEVER displays generic team initials or fabricated club badges!)
+    const s = (r / 20).toFixed(3);
     return `
-      <g>
-        <circle cx="${cx}" cy="${cy}" r="${r + 1}" fill="#0a1224" stroke="${tint}" stroke-width="1.8"/>
-        <circle cx="${cx}" cy="${cy}" r="${r - 2}" fill="${tint}" fill-opacity="0.22"/>
-        <text x="${cx}" y="${cy + Math.round(r * 0.35)}" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="${Math.max(10, Math.round(r * 0.68))}" font-weight="900">${abbr}</text>
+      <g${safeIdAttr} data-logo-source="neutralFallback" data-logo-verified="false" data-missing-logo-club="${escXml(String(teamName || 'Unknown'))}">
+        <circle cx="${cx}" cy="${cy}" r="${r + 1.2}" fill="#0f172a" stroke="rgba(148,163,184,0.35)" stroke-width="1.3"/>
+        <g transform="translate(${(cx - r).toFixed(1)}, ${(cy - r).toFixed(1)}) scale(${s})">
+          <path d="M20 4 L33 9 L33 20 C33 27.5 27.5 34 20 36.5 C12.5 34 7 27.5 7 20 L7 9 Z" fill="#1e293b" stroke="#64748b" stroke-width="1.8"/>
+          <circle cx="20" cy="19" r="5" fill="none" stroke="#94a3b8" stroke-width="1.6"/>
+        </g>
       </g>
     `;
   }
@@ -264,7 +311,7 @@
           <text x="${padX + 56}" y="${headerTop + 42}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="800" letter-spacing="1.8">STANDINGS INTELLIGENCE CENTRE</text>
         </g>`;
 
-    const compLogoBox = compLogoUri && /^data:image\//i.test(compLogoUri)
+    const compLogoBox = compLogoUri && (/^data:image\//i.test(compLogoUri) || /^https?:\/\//i.test(compLogoUri))
       ? `<rect x="${W / 2 - 26}" y="${headerTop - 2}" width="52" height="52" rx="13" fill="rgba(255,255,255,0.95)" stroke="${theme.primaryBright}" stroke-width="2"/>
          <image href="${escXml(compLogoUri)}" xlink:href="${escXml(compLogoUri)}" x="${W / 2 - 21}" y="${headerTop + 3}" width="42" height="42" preserveAspectRatio="xMidYMid meet"/>`
       : '';
@@ -355,7 +402,10 @@
     const matchweek = String(config.matchweekOverride || payload.matchweek || '').trim();
     const dateBadge = formatDateBadge(config.date || payload.syncMeta?.lastSyncedAt || new Date().toISOString());
     const crestMap = config.inlineCrestMap || {};
-    const compLogoUri = crestMap.__COMP_LOGO__ || (typeof comp.logo === 'string' && /^data:image\//i.test(comp.logo) ? comp.logo : null);
+    const embedOnly = Boolean(config.embedOnly);
+    const compLogoUri = crestMap.__COMP_LOGO__ ||
+      (comp.logo && crestMap[`url:${comp.logo}`]) ||
+      (typeof comp.logo === 'string' && /^data:image\//i.test(comp.logo) ? comp.logo : (!embedOnly && typeof comp.logo === 'string' && /^https?:\/\//i.test(comp.logo) ? comp.logo : null));
 
     const compUpper = String(comp.name || 'FOOTBALL').toUpperCase();
     const defaultHeadline = tpl.id === 'multi_competition_standings'
@@ -492,7 +542,7 @@
             <rect x="${x + 10}" y="${ry + 2}" width="${colW - 20}" height="${rowH - 5}" rx="8" fill="${rIdx % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.012)'}"/>
             ${r.zoneColor ? `<rect x="${x + 10}" y="${ry + 5}" width="4" height="${rowH - 11}" rx="2" fill="${r.zoneColor}"/>` : ''}
             <text x="${x + 28}" y="${cy + 5}" text-anchor="middle" fill="${r.zoneColor || '#e2e8f0'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="900">${r.rank}</text>
-            ${renderCrestSvg(x + 56, cy, 13, r.name, r.logo, crestMap)}
+            ${renderCrestSvg(x + 56, cy, 13, r.name, r.logo, crestMap, r.providerTeamId || r.teamId, { embedOnly })}
             <text x="${x + 78}" y="${cy + 5}" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15.5" font-weight="800">${escXml(truncate(r.name, cols === 2 ? 18 : 26))}</text>
             <text x="${x + colW - 185}" y="${cy + 5}" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="700">${r.matchesPlayed}</text>
             <text x="${x + colW - 135}" y="${cy + 5}" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" font-weight="700">${r.wins}-${r.draws}-${r.losses}</text>
@@ -595,7 +645,7 @@
                 <rect x="${x + 8}" y="${ry + 2}" width="${colW - 16}" height="${rowH - 5}" rx="7" fill="${rIdx % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'transparent'}"/>
                 ${r.zoneColor ? `<rect x="${x + 8}" y="${ry + 5}" width="4" height="${rowH - 11}" rx="2" fill="${r.zoneColor}"/>` : ''}
                 <text x="${x + 24}" y="${cy + 5}" text-anchor="middle" fill="${r.zoneColor || '#e2e8f0'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" font-weight="900">${r.rank}</text>
-                ${renderCrestSvg(x + 48, cy, 12, r.name, r.logo, crestMap)}
+                ${renderCrestSvg(x + 48, cy, 12, r.name, r.logo, crestMap, r.providerTeamId || r.teamId, { embedOnly })}
                 <text x="${x + 68}" y="${cy + 5}" fill="#f8fafc" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" font-weight="800">${escXml(truncate(r.name, twoCol ? 16 : 28))}</text>
                 <text x="${x + colW - 122}" y="${cy + 5}" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13.5" font-weight="700">${r.matchesPlayed}</text>
                 <text x="${x + colW - 76}" y="${cy + 5}" text-anchor="middle" fill="${gdCol}" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13.5" font-weight="800">${gdStr}</text>
@@ -693,7 +743,7 @@
           <rect x="${padX}" y="${curY}" width="${boardW}" height="${rowH - 8}" rx="13" fill="${idx === 0 ? 'rgba(251,191,36,0.10)' : 'rgba(13,23,44,0.90)'}" stroke="${idx === 0 ? 'rgba(251,191,36,0.5)' : 'rgba(148,163,184,0.18)'}" stroke-width="1.3"/>
           <rect x="${padX}" y="${curY}" width="5" height="${rowH - 8}" rx="2.5" fill="${rankAccent}"/>
           <text x="${padX + 36}" y="${cy + 7}" text-anchor="middle" fill="${rankAccent}" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="22" font-weight="900">${r.rank || (idx + 1)}</text>
-          ${renderCrestSvg(padX + 82, cy, 19, clubName || primaryTitle, clubLogo, crestMap)}
+          ${renderCrestSvg(padX + 82, cy, 19, clubName || primaryTitle, clubLogo, crestMap, r.providerTeamId || r.teamId, { embedOnly })}
           <text x="${padX + 114}" y="${isPlayerStat ? cy - 2 : cy + 7}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="20" font-weight="900">${escXml(truncate(primaryTitle, 26))}</text>
           ${isPlayerStat ? `<text x="${padX + 114}" y="${cy + 19}" fill="#94a3b8" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13.5" font-weight="700">${escXml(truncate(`${clubName}${r.position ? ` · ${r.position}` : ''}`, 32))}</text>` : ''}
           ${subCellSvg}
@@ -726,7 +776,7 @@
         legendMap.set(r.zoneLabel, r.zoneColor);
       }
     }
-    const legendEntries = Array.from(legendMap.entries()).slice(0, 4);
+    const legendEntries = Array.from(legendMap.entries()).slice(0, 5);
 
     // Paginate cleanly for fixed-height dimensions; put ALL rows on 1 Full-Slate canvas for auto-height!
     const rowPages = [];
@@ -788,7 +838,7 @@
           <rect x="${padX}" y="${curY}" width="${boardW}" height="${rowH - 5}" rx="10" fill="${rowBg}" stroke="rgba(148,163,184,0.14)" stroke-width="1"/>
           ${r.zoneColor ? `<rect x="${padX}" y="${curY + 3}" width="5" height="${rowH - 11}" rx="2.5" fill="${r.zoneColor}"/>` : ''}
           <text x="${padX + 28}" y="${cy + 6}" text-anchor="middle" fill="${r.zoneColor || '#e2e8f0'}" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16" font-weight="900">${r.rank}</text>
-          ${renderCrestSvg(padX + 64, cy, 15, r.name, r.logo, crestMap)}
+          ${renderCrestSvg(padX + 64, cy, 15, r.name, r.logo, crestMap, r.providerTeamId || r.teamId, { embedOnly })}
           <text x="${padX + 94}" y="${cy + 6}" fill="#ffffff" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="16.5" font-weight="800">${escXml(truncate(r.name, hasForm ? 21 : 28))}</text>
           <text x="${colPX}" y="${cy + 6}" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="700">${r.matchesPlayed}</text>
           <text x="${colWX}" y="${cy + 6}" text-anchor="middle" fill="#34d399" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="800">${r.wins}</text>
@@ -808,12 +858,13 @@
         let lx = padX + 8;
         const ly = curY + 20;
         legendEntries.forEach(([label, color]) => {
-          const shortLbl = truncate(label, 28);
+          const shortLbl = truncate(label, 26);
+          if (lx + 110 > W - padX) return;
           body += `
             <rect x="${lx}" y="${ly - 10}" width="11" height="11" rx="3" fill="${color}"/>
-            <text x="${lx + 17}" y="${ly}" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="700">${escXml(shortLbl)}</text>
+            <text x="${lx + 16}" y="${ly}" fill="#cbd5e1" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.2" font-weight="700">${escXml(shortLbl)}</text>
           `;
-          lx += Math.min(245, 36 + shortLbl.length * 7.2);
+          lx += Math.min(220, 32 + shortLbl.length * 6.7);
         });
       }
 
@@ -822,88 +873,206 @@
     });
   }
 
+  async function fetchImageUrlAsDataUri(url, timeoutMs = 4500) {
+    if (!url || typeof root.fetch !== 'function') return null;
+    if (/^data:image\//i.test(url)) return url;
+    if (crestInlineCache.has(url)) return crestInlineCache.get(url);
+
+    async function attemptFetch(targetUrl) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+      try {
+        const res = await root.fetch(targetUrl, { mode: 'cors', signal: ctrl ? ctrl.signal : undefined });
+        if (timer) clearTimeout(timer);
+        if (!res || !res.ok) return null;
+        const ct = String(res.headers && res.headers.get ? (res.headers.get('content-type') || '') : '').toLowerCase();
+        if (ct && !ct.startsWith('image/')) return null;
+
+        if (typeof FileReader !== 'undefined') {
+          const blob = await res.blob();
+          const dataUri = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+          return dataUri && /^data:image\//i.test(dataUri) ? dataUri : null;
+        }
+        // Node.js runtime support (for verification tests & server-side rendering)
+        if (typeof Buffer !== 'undefined' && typeof res.arrayBuffer === 'function') {
+          const buf = Buffer.from(await res.arrayBuffer());
+          const mime = ct && ct.startsWith('image/') ? ct.split(';')[0] : 'image/png';
+          return `data:${mime};base64,${buf.toString('base64')}`;
+        }
+        return null;
+      } catch (e) {
+        if (timer) clearTimeout(timer);
+        return null;
+      }
+    }
+
+    // Optimize 500x500px ESPN PNG crests to crisp 96x96px (3x retina for 30px badges, ~10x smaller
+    // SVG payload so iPhone/iPad Safari decodes 36-club graphics instantly without memory pressure!)
+    let optimizedUrl = url;
+    try {
+      const parsed = new URL(String(url));
+      if (parsed.hostname.toLowerCase() === 'a.espncdn.com' && /^\/i\/(teamlogos|leaguelogos)\/soccer\/500\//i.test(parsed.pathname)) {
+        optimizedUrl = `https://a.espncdn.com/combiner/i?img=${encodeURIComponent(parsed.pathname)}&w=96&h=96`;
+      }
+    } catch (e) {}
+
+    // 1. Direct provider CDN fetch (fast path: a.espncdn.com & media.api-sports.io send ACAO: *)
+    let dataUri = await attemptFetch(optimizedUrl);
+    if (!dataUri && optimizedUrl !== url) {
+      dataUri = await attemptFetch(url);
+    }
+
+    // 2. Same-origin Cloudflare Edge Crest Proxy fallback (guarantees zero CORS blocks on Safari/iPad/mobile!)
+    if (!dataUri && typeof location !== 'undefined' && /^https?:/i.test(String(location.protocol || ''))) {
+      dataUri = await attemptFetch(`/api/media/crest-proxy?url=${encodeURIComponent(optimizedUrl)}`);
+      if (!dataUri && optimizedUrl !== url) {
+        dataUri = await attemptFetch(`/api/media/crest-proxy?url=${encodeURIComponent(url)}`);
+      }
+    }
+
+    if (dataUri) {
+      crestInlineCache.set(url, dataUri);
+    }
+    return dataUri;
+  }
+
+  /**
+   * Reliably preloads ALL official club crests & competition logos into base64 data URIs,
+   * keyed primarily by stable teamId (`id:<teamId>`) and verified logoUrl (`url:<logoUrl>`).
+   * Flags any missing or unretrievable club logo mappings in `map.__audit.missing` for admin review.
+   */
   async function preloadStandingsCrestsAsDataUris(payload = {}, multiCompetitions = []) {
     const map = {};
-    if (typeof root.fetch !== 'function' || typeof FileReader === 'undefined') return map;
-    const entries = new Map();
+    const missing = [];
+    const compKey = String(payload.competition?.espnSlug || payload.competition?.id || 'global');
+    if (typeof root.fetch !== 'function') {
+      Object.defineProperty(map, '__audit', { value: { total: 0, loaded: 0, missing }, enumerable: false });
+      return map;
+    }
 
-    if (payload.competition?.logo && /^https?:\/\//i.test(payload.competition.logo)) {
-      entries.set('__COMP_LOGO__', payload.competition.logo);
+    const tasks = [];
+    const seenUrls = new Map();
+
+    const registerAsset = ({ id = null, name = '', url = '', isCompLogo = false }) => {
+      const cleanUrl = typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '';
+      if (!cleanUrl) {
+        if (!isCompLogo && name) {
+          missing.push({ teamId: id || null, name, reason: 'No official provider logo URL supplied' });
+        }
+        return;
+      }
+      const existing = seenUrls.get(cleanUrl);
+      if (existing) {
+        if (id) existing.ids.add(String(id));
+        if (name) existing.names.add(name);
+        if (isCompLogo) existing.isCompLogo = true;
+        return;
+      }
+      const item = {
+        url: cleanUrl,
+        ids: new Set(id ? [String(id)] : []),
+        names: new Set(name ? [name] : []),
+        isCompLogo: Boolean(isCompLogo)
+      };
+      seenUrls.set(cleanUrl, item);
+      tasks.push(item);
+    };
+
+    if (payload.competition?.logo) {
+      registerAsset({ url: payload.competition.logo, isCompLogo: true });
     }
     const collectRow = (r) => {
       if (!r) return;
-      const key = r.teamName || r.name;
-      const url = r.teamLogo || r.logo;
-      if (key && url && /^https?:\/\//i.test(url) && !entries.has(key)) entries.set(key, url);
+      const tid = r.providerTeamId || r.teamId || null;
+      const name = r.teamName || r.name || '';
+      const url = r.teamLogo || r.logo || '';
+      registerAsset({ id: tid, name, url });
     };
     (payload.standings || []).forEach(collectRow);
+    (payload.groups || []).forEach(g => (g.standings || []).forEach(collectRow));
     (payload.topScorers || []).forEach(collectRow);
     (payload.topAssists || []).forEach(collectRow);
-    (multiCompetitions || []).forEach(mc => (mc.standings || []).slice(0, 6).forEach(collectRow));
+    (multiCompetitions || []).forEach(mc => {
+      if (mc && mc.competition?.logo) registerAsset({ url: mc.competition.logo, isCompLogo: true });
+      (mc && mc.standings || []).slice(0, 8).forEach(collectRow);
+    });
 
-    await Promise.allSettled(Array.from(entries.entries()).slice(0, 44).map(async ([key, url]) => {
-      if (crestInlineCache.has(url)) {
-        const cached = crestInlineCache.get(url);
-        if (cached) map[key] = cached;
-        return;
+    // Concurrency-capped batch preload (supports up to 64 crests cleanly for 36-club UCL & 48-nation World Cup)
+    const slice = tasks.slice(0, 64);
+    let cursor = 0;
+    let loadedCount = 0;
+    const workers = Array.from({ length: Math.min(10, slice.length) }, async () => {
+      while (cursor < slice.length) {
+        const item = slice[cursor++];
+        const dataUri = await fetchImageUrlAsDataUri(item.url);
+        if (dataUri) {
+          loadedCount++;
+          map[`url:${item.url}`] = dataUri;
+          map[item.url] = dataUri;
+          if (item.isCompLogo) map.__COMP_LOGO__ = dataUri;
+          for (const id of item.ids) map[`id:${id}`] = dataUri;
+          for (const nm of item.names) map[nm] = dataUri;
+        } else if (!item.isCompLogo) {
+          missing.push({
+            teamId: Array.from(item.ids)[0] || null,
+            name: Array.from(item.names)[0] || 'Unknown Club',
+            url: item.url,
+            reason: 'Logo failed direct & proxy image retrieval'
+          });
+        }
       }
-      try {
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 2400) : null;
-        const res = await root.fetch(url, { mode: 'cors', signal: ctrl ? ctrl.signal : undefined });
-        if (timer) clearTimeout(timer);
-        if (!res || !res.ok) { crestInlineCache.set(url, null); return; }
-        const blob = await res.blob();
-        const dataUri = await new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-          reader.onerror = () => resolve(null);
-          reader.readAsDataURL(blob);
-        });
-        crestInlineCache.set(url, dataUri);
-        if (dataUri) map[key] = dataUri;
-      } catch (e) {
-        crestInlineCache.set(url, null);
-      }
-    }));
+    });
+    await Promise.allSettled(workers);
 
+    const audit = { total: slice.length, loaded: loadedCount, missing };
+    lastCrestAuditByComp.set(compKey, audit);
+    Object.defineProperty(map, '__audit', { value: audit, enumerable: false });
     return map;
   }
 
   async function renderStandingsGraphicPngDataUrl(config = {}, pageIndex = 0) {
-    const inlineCrestMap = config.inlineCrestMap || await preloadStandingsCrestsAsDataUris(config.standingsData || {}, config.multiCompetitions || []);
-    const pages = renderStandingsGraphicPages({ ...config, inlineCrestMap });
+    const inlineCrestMap = (config.inlineCrestMap && Object.keys(config.inlineCrestMap).length > 0)
+      ? config.inlineCrestMap
+      : await preloadStandingsCrestsAsDataUris(config.standingsData || {}, config.multiCompetitions || []);
+    const pages = renderStandingsGraphicPages({ ...config, inlineCrestMap, embedOnly: true });
     const page = pages[Math.min(Math.max(0, pageIndex), pages.length - 1)] || pages[0];
     const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(page.svg)}`;
 
-    if (typeof document === 'undefined' || typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
-      return { ...page, pngDataUrl: null, svgDataUrl };
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+    if (exporter && typeof exporter.svgToPngBlob === 'function' && typeof document !== 'undefined') {
+      const { blob, width, height } = await exporter.svgToPngBlob(page.svg, page.width, page.height, { bgColor: '#040915' });
+      const pngDataUrl = await exporter.blobToDataUrl(blob);
+      return { ...page, width, height, pngBlob: blob, pngDataUrl, svgDataUrl, inlineCrestMap };
     }
 
-    const blob = new Blob([page.svg], { type: 'image/svg+xml;charset=utf-8' });
-    const blobUrl = URL.createObjectURL(blob);
-    try {
-      const pngDataUrl = await new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const canvas = document.createElement('canvas');
-            canvas.width = page.width;
-            canvas.height = page.height;
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#040915';
-            ctx.fillRect(0, 0, page.width, page.height);
-            ctx.drawImage(img, 0, 0, page.width, page.height);
-            resolve(canvas.toDataURL('image/png'));
-          } catch (err) { reject(err); }
-        };
-        img.onerror = () => reject(new Error('Failed to rasterize Standings SVG'));
-        img.src = blobUrl;
-      });
-      return { ...page, pngDataUrl, svgDataUrl };
-    } finally {
-      URL.revokeObjectURL(blobUrl);
+    if (typeof document === 'undefined' || typeof Image === 'undefined') {
+      return { ...page, pngBlob: null, pngDataUrl: null, svgDataUrl, inlineCrestMap };
     }
+
+    const svgB64 = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(page.svg)))}`;
+    const pngDataUrl = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = page.width;
+          canvas.height = page.height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#040915';
+          ctx.fillRect(0, 0, page.width, page.height);
+          ctx.drawImage(img, 0, 0, page.width, page.height);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (err) { reject(err); }
+      };
+      img.onerror = () => reject(new Error('Failed to rasterize Standings SVG'));
+      img.src = svgB64;
+    });
+    return { ...page, pngBlob: null, pngDataUrl, svgDataUrl, inlineCrestMap };
   }
 
   function generateStandingsCaption(config = {}) {
@@ -942,11 +1111,15 @@
   const api = {
     STANDINGS_GRAPHIC_TEMPLATES,
     DIMENSION_MAP,
+    NEUTRAL_SHIELD_DATA_URI,
     isStandingsTemplate,
+    resolveOfficialCrestHref,
+    fetchImageUrlAsDataUri,
     renderStandingsGraphicPages,
     preloadStandingsCrestsAsDataUris,
     renderStandingsGraphicPngDataUrl,
-    generateStandingsCaption
+    generateStandingsCaption,
+    getLastCrestAudit: (compKey) => lastCrestAuditByComp.get(String(compKey || '')) || null
   };
 
   root.StandingsGraphicsRenderer = api;

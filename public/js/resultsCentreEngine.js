@@ -205,7 +205,10 @@
     standingsMatchweek: '',
     standingsData: null,
     multiStandingsData: [],
+    standingsCrestMap: {},
+    standingsLogoAudit: null,
     loadingStandings: false,
+    exportingFormat: null,
     activePageIndex: 0,
     lastPages: [],
     headline: '',
@@ -1304,7 +1307,8 @@
         competitionName: config.competitionName || '',
         standingsData: config.standingsData || adminState.standingsData || {},
         multiCompetitions: config.multiCompetitions || adminState.multiStandingsData || [],
-        inlineCrestMap: config.inlineCrestMap || {}
+        inlineCrestMap: config.inlineCrestMap || adminState.standingsCrestMap || {},
+        embedOnly: Boolean(config.embedOnly)
       });
     }
     const themeOverride = config.themeOverride || 'auto';
@@ -1814,50 +1818,81 @@
    * Rasterizes the deterministic SVG graphic into a crisp full-resolution PNG data URL via HTML5 Canvas.
    */
   async function renderResultsGraphicPngDataUrl(config = {}) {
-    const compLogoUrl = (config.competitionMeta && config.competitionMeta.logoUrl) || '';
-    const inlineCrestMap = config.inlineCrestMap || await preloadCrestsAsInlineDataUris(config.matches || [], compLogoUrl);
-    const rendered = generateResultsGraphicSvg({ ...config, inlineCrestMap });
+    const standingsMode = isStandingsGraphicTemplate(config.template);
+    const sr = getStandingsRenderer();
+    let inlineCrestMap = config.inlineCrestMap || null;
+
+    if (standingsMode && sr && typeof sr.preloadStandingsCrestsAsDataUris === 'function') {
+      const sData = config.standingsData || adminState.standingsData || {};
+      const mData = config.multiCompetitions || adminState.multiStandingsData || [];
+      if (!inlineCrestMap || Object.keys(inlineCrestMap).length === 0) {
+        const preloaded = await sr.preloadStandingsCrestsAsDataUris(sData, mData);
+        inlineCrestMap = { ...(adminState.standingsCrestMap || {}), ...(preloaded || {}) };
+        adminState.standingsCrestMap = inlineCrestMap;
+        if (preloaded && preloaded.__audit) adminState.standingsLogoAudit = preloaded.__audit;
+      }
+    } else if (!inlineCrestMap) {
+      const compLogoUrl = (config.competitionMeta && config.competitionMeta.logoUrl) || '';
+      inlineCrestMap = await preloadCrestsAsInlineDataUris(config.matches || [], compLogoUrl);
+    }
+
+    const rendered = generateResultsGraphicSvg({
+      ...config,
+      inlineCrestMap: inlineCrestMap || {},
+      embedOnly: standingsMode ? true : Boolean(config.embedOnly)
+    });
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(rendered.svg)}`;
+
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+    if (exporter && typeof exporter.svgToPngBlob === 'function' && typeof document !== 'undefined') {
+      const { blob, width, height } = await exporter.svgToPngBlob(rendered.svg, rendered.width, rendered.height, { bgColor: '#050a16' });
+      const pngDataUrl = await exporter.blobToDataUrl(blob);
+      return {
+        ...rendered,
+        width,
+        height,
+        pngBlob: blob,
+        pngDataUrl,
+        svgDataUrl
+      };
+    }
 
     if (typeof document === 'undefined' || typeof Image === 'undefined') {
       // Non-browser fallback (returns SVG data URL cleanly)
       return {
         ...rendered,
+        pngBlob: null,
         pngDataUrl: null,
-        svgDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(rendered.svg)}`
+        svgDataUrl
       };
     }
 
-    const svgBlob = new Blob([rendered.svg], { type: 'image/svg+xml;charset=utf-8' });
-    const blobUrl = URL.createObjectURL(svgBlob);
-
-    try {
-      const pngDataUrl = await new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const canvas = document.createElement('canvas');
-            canvas.width = rendered.width;
-            canvas.height = rendered.height;
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#050a16';
-            ctx.fillRect(0, 0, rendered.width, rendered.height);
-            ctx.drawImage(img, 0, 0, rendered.width, rendered.height);
-            resolve(canvas.toDataURL('image/png'));
-          } catch (err) {
-            reject(err);
-          }
-        };
-        img.onerror = (err) => reject(new Error('Failed to rasterize SVG results graphic'));
-        img.src = blobUrl;
-      });
-      return {
-        ...rendered,
-        pngDataUrl,
-        svgDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(rendered.svg)}`
+    const svgB64 = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(rendered.svg)))}`;
+    const pngDataUrl = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = rendered.width;
+          canvas.height = rendered.height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#050a16';
+          ctx.fillRect(0, 0, rendered.width, rendered.height);
+          ctx.drawImage(img, 0, 0, rendered.width, rendered.height);
+          resolve(canvas.toDataURL('image/png'));
+        } catch (err) {
+          reject(err);
+        }
       };
-    } finally {
-      URL.revokeObjectURL(blobUrl);
-    }
+      img.onerror = () => reject(new Error('Failed to rasterize SVG results graphic'));
+      img.src = svgB64;
+    });
+    return {
+      ...rendered,
+      pngBlob: null,
+      pngDataUrl,
+      svgDataUrl
+    };
   }
 
   // ==========================================================================
@@ -2581,7 +2616,8 @@
       competitionOrder: adminState.competitionOrder,
       matchOrderByComp: adminState.matchOrderByComp,
       standingsData: adminState.standingsData,
-      multiCompetitions: adminState.multiStandingsData
+      multiCompetitions: adminState.multiStandingsData,
+      inlineCrestMap: standingsMode ? (adminState.standingsCrestMap || {}) : {}
     });
 
     adminState.lastPages = pages;
@@ -2926,6 +2962,20 @@
                       </select>
                     </div>
                   </div>
+                  ${(() => {
+                    const missingFromApi = (adminState.standingsData && Array.isArray(adminState.standingsData.missingLogoMappings)) ? adminState.standingsData.missingLogoMappings : [];
+                    const missingFromLoad = (adminState.standingsLogoAudit && Array.isArray(adminState.standingsLogoAudit.missing)) ? adminState.standingsLogoAudit.missing : [];
+                    const allMissing = [...missingFromApi, ...missingFromLoad.filter(m => !missingFromApi.some(a => String(a.teamId || '') === String(m.teamId || '') && a.name === m.name))];
+                    if (allMissing.length > 0) {
+                      return `<div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);font-size:0.7rem;color:#fde68a;">
+                        <strong>⚠️ Admin Logo Review (${allMissing.length}):</strong> Neutral fallback applied for ${allMissing.slice(0, 5).map(m => `${escapeHtml(m.name)}${m.teamId ? ` (#${escapeHtml(m.teamId)})` : ''}`).join(', ')}${allMissing.length > 5 ? ` +${allMissing.length - 5} more` : ''}.
+                      </div>`;
+                    }
+                    if (adminState.standingsLogoAudit && adminState.standingsLogoAudit.loaded > 0) {
+                      return `<div style="margin-top:8px;font-size:0.68rem;color:#6ee7b7;font-weight:700;">✓ Official Club Logos Verified &amp; Embedded (${adminState.standingsLogoAudit.loaded}/${adminState.standingsLogoAudit.total}) by Stable Team ID</div>`;
+                    }
+                    return '';
+                  })()}
                 </div>
               ` : ''}
             </div>
@@ -3065,16 +3115,26 @@
 
             <!-- 4. Live Branded Graphic Preview & Download -->
             <div style="background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.28);border-radius:14px;padding:16px;">
+              ${(() => {
+                const isStandingsTpl = isStandingsGraphicTemplate(adminState.template);
+                const hasVerifiedStandings = adminState.template === 'multi_competition_standings'
+                  ? (Array.isArray(adminState.multiStandingsData) && adminState.multiStandingsData.length > 0)
+                  : Boolean(adminState.standingsData && adminState.standingsData.standingsAvailable);
+                const canExportGraphic = isStandingsTpl ? (hasVerifiedStandings && rendered && rendered.dataVerified !== false) : selectedMatches.length > 0;
+                const exportBusy = Boolean(adminState.exportingFormat);
+                return `
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
                 <h4 style="margin:0;color:#ffffff;font-size:0.84rem;font-weight:900;text-transform:uppercase;letter-spacing:0.6px;">
-                  4. Live Results Graphic Preview (${rendered.width}×${rendered.height}${adminState.lastPages.length > 1 ? ` · Page ${(adminState.activePageIndex || 0) + 1}/${adminState.lastPages.length}` : ''})
+                  4. Live ${isStandingsTpl ? 'Standings' : 'Results'} Graphic Preview (${rendered.width}×${rendered.height}${adminState.lastPages.length > 1 ? ` · Page ${(adminState.activePageIndex || 0) + 1}/${adminState.lastPages.length}` : ''})
                 </h4>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <button type="button" onclick="window.FootballResultsCentreEngine.adminRegenerateGraphic()" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">🔄 Regenerate</button>
-                  <button type="button" ${selectedMatches.length === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadPng()" class="btn btn-primary" style="font-size:0.72rem;padding:6px 12px;">⬇ Download PNG</button>
-                  <button type="button" ${selectedMatches.length === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadSvg()" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">⬇ SVG</button>
+                  <button type="button" id="rc-admin-download-png-btn" ${(!canExportGraphic || exportBusy) ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadPng(false)" class="btn btn-primary" style="font-size:0.72rem;padding:6px 12px;">${adminState.exportingFormat === 'PNG' ? '⏳ Exporting PNG…' : '⬇ Download PNG'}</button>
+                  <button type="button" id="rc-admin-download-svg-btn" ${(!canExportGraphic || exportBusy) ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadSvg(false)" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;">${adminState.exportingFormat === 'SVG' ? '⏳ Exporting SVG…' : '⬇ SVG'}</button>
+                  <button type="button" id="rc-admin-share-mobile-btn" ${(!canExportGraphic || exportBusy) ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminDownloadPng(true)" class="btn btn-secondary" style="font-size:0.72rem;padding:6px 10px;border-color:rgba(56,189,248,0.45);color:#7dd3fc;">📱 Share / Save</button>
                 </div>
-              </div>
+              </div>`;
+              })()}
               ${adminState.lastPages.length > 1 ? `
                 <div style="display:flex;justify-content:center;align-items:center;gap:10px;margin-bottom:10px;">
                   <button type="button" ${adminState.activePageIndex === 0 ? 'disabled' : ''} onclick="window.FootballResultsCentreEngine.adminSetResultsPage(${adminState.activePageIndex - 1})" class="btn btn-secondary" style="font-size:0.72rem;padding:4px 10px;">◀ Prev Page</button>
@@ -3131,8 +3191,14 @@
               ` : ''}
 
               <!-- Manual Publish + Schedule Publish Controls -->
+              ${(() => {
+                const isStandingsTpl = isStandingsGraphicTemplate(adminState.template);
+                const canPub = isStandingsTpl
+                  ? (adminState.template === 'multi_competition_standings' ? (adminState.multiStandingsData || []).length > 0 : Boolean(adminState.standingsData && adminState.standingsData.standingsAvailable))
+                  : selectedMatches.length > 0;
+                return `
               <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;">
-                <button type="button" id="rc-admin-publish-now-btn" ${adminState.publishing || selectedMatches.length === 0 ? 'disabled' : ''}
+                <button type="button" id="rc-admin-publish-now-btn" ${adminState.publishing || !canPub ? 'disabled' : ''}
                   onclick="window.FootballResultsCentreEngine.adminPublishManual()"
                   class="btn btn-primary" style="font-size:0.8rem;padding:10px 18px;font-weight:900;background:linear-gradient(135deg,#10b981,#2563eb);border:none;">
                   ${adminState.publishing ? '⏳ Publishing...' : '🚀 Publish Verified Graphic Now'}
@@ -3140,12 +3206,13 @@
                 <input type="datetime-local" id="rc-admin-schedule-datetime" value="${escapeHtml(adminState.scheduleDateTime)}"
                   onchange="window.FootballResultsCentreEngine.adminSetScheduleDateTime(this.value)"
                   style="background:#0b1224;border:1px solid rgba(148,163,184,0.3);color:#ffffff;padding:8px 10px;border-radius:8px;font-size:0.76rem;">
-                <button type="button" id="rc-admin-schedule-btn" ${selectedMatches.length === 0 ? 'disabled' : ''}
+                <button type="button" id="rc-admin-schedule-btn" ${!canPub ? 'disabled' : ''}
                   onclick="window.FootballResultsCentreEngine.adminSchedulePublication()"
                   class="btn btn-secondary" style="font-size:0.76rem;padding:9px 14px;font-weight:800;">
                   ⏰ Schedule Publication
                 </button>
-              </div>
+              </div>`;
+              })()}
 
               <!-- Optional Automatic Publishing Toggle (DISABLED BY DEFAULT) -->
               <div style="padding:10px 12px;border-radius:10px;background:rgba(9,15,30,0.8);border:1px solid rgba(148,163,184,0.2);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -3466,8 +3533,25 @@
     renderAdminStudioDom();
   }
 
+  async function preloadAdminStandingsCrests() {
+    const sr = getStandingsRenderer();
+    if (!sr || typeof sr.preloadStandingsCrestsAsDataUris !== 'function') return;
+    try {
+      const loaded = await sr.preloadStandingsCrestsAsDataUris(
+        adminState.standingsData || {},
+        adminState.multiStandingsData || []
+      );
+      if (loaded && typeof loaded === 'object') {
+        adminState.standingsCrestMap = { ...(adminState.standingsCrestMap || {}), ...loaded };
+        if (loaded.__audit) adminState.standingsLogoAudit = loaded.__audit;
+        renderAdminStudioDom();
+      }
+    } catch (e) {}
+  }
+
   async function adminLoadStandingsData(forceRefresh = false) {
     adminState.loadingStandings = true;
+    adminState.standingsLogoAudit = null;
     renderAdminStudioDom();
     try {
       if (adminState.template === 'multi_competition_standings') {
@@ -3486,10 +3570,12 @@
         }
       }
       adminState.captionManuallyEdited = false;
+      adminState.loadingStandings = false;
+      renderAdminStudioDom();
+      await preloadAdminStandingsCrests();
     } catch (e) {
       adminState.statusMessage = 'Unable to load verified standings right now.';
       adminState.statusTone = 'error';
-    } finally {
       adminState.loadingStandings = false;
       renderAdminStudioDom();
     }
@@ -3513,7 +3599,10 @@
     adminState.activePageIndex = 0;
     adminState.captionManuallyEdited = false;
     if (!standingsData) adminLoadStandingsData(false);
-    else renderAdminStudioDom();
+    else {
+      renderAdminStudioDom();
+      preloadAdminStandingsCrests();
+    }
   }
 
   function adminSetTemplate(templateId) {
@@ -3611,83 +3700,160 @@
     adminState.scheduleDateTime = String(val || '');
   }
 
-  async function adminDownloadPng() {
+  function buildAdminExportConfig(extra = {}) {
     const selectedMatches = getAdminSelectedVerifiedMatches();
     const singleMeta = adminState.selectedSingleCompetitionMeta || null;
+    const standingsMode = isStandingsGraphicTemplate(adminState.template);
+    return {
+      template: adminState.template,
+      orientation: adminState.orientation,
+      themeOverride: adminState.themeOverride,
+      timezone: adminState.timezone,
+      season: adminState.seasonOverride || (standingsMode ? adminState.standingsSeason : '') || (singleMeta && singleMeta.seasonDisplay) || '',
+      round: adminState.roundOverride || (standingsMode ? adminState.standingsMatchweek : ''),
+      competitionId: singleMeta ? singleMeta.id : undefined,
+      competitionSlug: singleMeta ? singleMeta.slug : (standingsMode ? adminState.standingsSlug : ''),
+      competitionName: singleMeta ? singleMeta.name : (standingsMode ? (adminState.standingsData?.competition?.name || '') : ''),
+      competitionMeta: singleMeta,
+      pageIndex: adminState.activePageIndex,
+      date: adminState.selectedDate || getRelativeIsoDate(0),
+      headline: adminState.headline,
+      subtitle: adminState.subtitle,
+      matches: selectedMatches,
+      competitionOrder: adminState.competitionOrder,
+      matchOrderByComp: adminState.matchOrderByComp,
+      standingsData: adminState.standingsData,
+      multiCompetitions: adminState.multiStandingsData,
+      ...extra
+    };
+  }
+
+  async function adminDownloadPng(forceMobileSheet = false) {
+    if (adminState.exportingFormat) return;
+    const standingsMode = isStandingsGraphicTemplate(adminState.template);
+    const slugTag = standingsMode ? (adminState.standingsSlug || 'standings').replace(/[^a-z0-9_-]/gi, '-') : (adminState.selectedDate || 'today');
+    const filename = `deeppredictbet-${standingsMode ? 'standings' : 'results'}-${slugTag}-${adminState.template}.png`;
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+
+    adminState.exportingFormat = 'PNG';
+    adminState.statusMessage = '⏳ Embedding official club logos & rendering high-resolution PNG…';
+    adminState.statusTone = 'info';
+    renderAdminStudioDom();
+
     try {
-      const rendered = await renderResultsGraphicPngDataUrl({
-        template: adminState.template,
-        orientation: adminState.orientation,
-        themeOverride: adminState.themeOverride,
-        timezone: adminState.timezone,
-        season: adminState.seasonOverride || (singleMeta && singleMeta.seasonDisplay) || '',
-        round: adminState.roundOverride,
-        competitionId: singleMeta ? singleMeta.id : undefined,
-        competitionSlug: singleMeta ? singleMeta.slug : '',
-        competitionName: singleMeta ? singleMeta.name : '',
-        competitionMeta: singleMeta,
-        pageIndex: adminState.activePageIndex,
-        date: adminState.selectedDate || getRelativeIsoDate(0),
-        headline: adminState.headline,
-        subtitle: adminState.subtitle,
-        matches: selectedMatches,
-        competitionOrder: adminState.competitionOrder,
-        matchOrderByComp: adminState.matchOrderByComp
-      });
-      const href = rendered.pngDataUrl || rendered.svgDataUrl;
-      const ext = rendered.pngDataUrl ? 'png' : 'svg';
-      const a = document.createElement('a');
-      a.href = href;
-      a.download = `deeppredictbet-results-${adminState.selectedDate || 'today'}-${adminState.template}.${ext}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      adminState.statusMessage = `Downloaded ${ext.toUpperCase()} (${rendered.width}×${rendered.height}).`;
-      adminState.statusTone = 'success';
-      renderAdminStudioDom();
+      if (exporter && typeof exporter.runLockedExport === 'function') {
+        await exporter.runLockedExport('PNG', async () => {
+          const rendered = await renderResultsGraphicPngDataUrl(buildAdminExportConfig({ embedOnly: true }));
+          const blob = rendered.pngBlob || (rendered.pngDataUrl ? exporter.dataUrlToBlob(rendered.pngDataUrl, 'image/png') : null);
+          if (!blob) throw new Error('Unable to generate PNG image blob.');
+          return { blob, width: rendered.width, height: rendered.height };
+        }, {
+          filename,
+          title: standingsMode ? `${adminState.standingsData?.competition?.name || 'Standings'} Graphic` : 'Results Graphic',
+          forceMobileSheet: Boolean(forceMobileSheet),
+          onStatus: (msg, tone) => {
+            adminState.statusMessage = msg;
+            adminState.statusTone = tone;
+          }
+        });
+      } else {
+        const rendered = await renderResultsGraphicPngDataUrl(buildAdminExportConfig({ embedOnly: true }));
+        const href = rendered.pngDataUrl || rendered.svgDataUrl;
+        const ext = rendered.pngDataUrl ? 'png' : 'svg';
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = filename.replace(/\.png$/, `.${ext}`);
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        adminState.statusMessage = `Downloaded ${ext.toUpperCase()} (${rendered.width}×${rendered.height}).`;
+        adminState.statusTone = 'success';
+      }
     } catch (e) {
       adminState.statusMessage = `Export error: ${e.message}`;
       adminState.statusTone = 'error';
+    } finally {
+      adminState.exportingFormat = null;
       renderAdminStudioDom();
     }
   }
 
-  function adminDownloadSvg() {
-    const rendered = syncAdminPreviewAndCaption(false);
-    const blob = new Blob([rendered.svg], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `deeppredictbet-results-${adminState.selectedDate || 'today'}-${adminState.template}.svg`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function adminDownloadSvg(forceMobileSheet = false) {
+    if (adminState.exportingFormat) return;
+    const standingsMode = isStandingsGraphicTemplate(adminState.template);
+    const slugTag = standingsMode ? (adminState.standingsSlug || 'standings').replace(/[^a-z0-9_-]/gi, '-') : (adminState.selectedDate || 'today');
+    const filename = `deeppredictbet-${standingsMode ? 'standings' : 'results'}-${slugTag}-${adminState.template}.svg`;
+    const exporter = root.DeepPredictMobileExport || (typeof globalThis !== 'undefined' ? globalThis.DeepPredictMobileExport : null);
+
+    adminState.exportingFormat = 'SVG';
+    adminState.statusMessage = '⏳ Embedding official club logos into standalone SVG…';
+    adminState.statusTone = 'info';
+    renderAdminStudioDom();
+
+    try {
+      const buildSelfContainedSvg = async () => {
+        let crestMap = adminState.standingsCrestMap || {};
+        if (standingsMode) {
+          const sr = getStandingsRenderer();
+          if (sr && typeof sr.preloadStandingsCrestsAsDataUris === 'function') {
+            const loaded = await sr.preloadStandingsCrestsAsDataUris(adminState.standingsData || {}, adminState.multiStandingsData || []);
+            crestMap = { ...crestMap, ...(loaded || {}) };
+            adminState.standingsCrestMap = crestMap;
+            if (loaded && loaded.__audit) adminState.standingsLogoAudit = loaded.__audit;
+          }
+        } else {
+          const singleMeta = adminState.selectedSingleCompetitionMeta || null;
+          crestMap = await preloadCrestsAsInlineDataUris(getAdminSelectedVerifiedMatches(), (singleMeta && singleMeta.logoUrl) || '');
+        }
+        const rendered = generateResultsGraphicSvg(buildAdminExportConfig({
+          inlineCrestMap: crestMap,
+          embedOnly: true
+        }));
+        const blob = exporter && typeof exporter.createSvgBlob === 'function'
+          ? exporter.createSvgBlob(rendered.svg, rendered.width, rendered.height)
+          : new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${rendered.svg}`], { type: 'image/svg+xml;charset=utf-8' });
+        return { blob, width: rendered.width, height: rendered.height };
+      };
+
+      if (exporter && typeof exporter.runLockedExport === 'function') {
+        await exporter.runLockedExport('SVG', buildSelfContainedSvg, {
+          filename,
+          title: standingsMode ? `${adminState.standingsData?.competition?.name || 'Standings'} Vector SVG` : 'Results Vector SVG',
+          forceMobileSheet: Boolean(forceMobileSheet),
+          onStatus: (msg, tone) => {
+            adminState.statusMessage = msg;
+            adminState.statusTone = tone;
+          }
+        });
+      } else {
+        const { blob, width, height } = await buildSelfContainedSvg();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        adminState.statusMessage = `Downloaded SVG (${width}×${height}).`;
+        adminState.statusTone = 'success';
+      }
+    } catch (e) {
+      adminState.statusMessage = `SVG export error: ${e.message}`;
+      adminState.statusTone = 'error';
+    } finally {
+      adminState.exportingFormat = null;
+      renderAdminStudioDom();
+    }
   }
 
   async function buildAdminPublishPayload() {
     const selectedMatches = getAdminSelectedVerifiedMatches();
     const dateIso = adminState.selectedDate || getRelativeIsoDate(0);
-    const singleMeta = adminState.selectedSingleCompetitionMeta || null;
-    const rendered = await renderResultsGraphicPngDataUrl({
-      template: adminState.template,
-      orientation: adminState.orientation,
-      themeOverride: adminState.themeOverride,
-      timezone: adminState.timezone,
-      season: adminState.seasonOverride || (singleMeta && singleMeta.seasonDisplay) || '',
-      round: adminState.roundOverride,
-      competitionId: singleMeta ? singleMeta.id : undefined,
-      competitionSlug: singleMeta ? singleMeta.slug : '',
-      competitionName: singleMeta ? singleMeta.name : '',
-      competitionMeta: singleMeta,
-      pageIndex: adminState.activePageIndex,
+    const rendered = await renderResultsGraphicPngDataUrl(buildAdminExportConfig({
       date: dateIso,
-      headline: adminState.headline,
-      subtitle: adminState.subtitle,
-      matches: selectedMatches,
-      competitionOrder: adminState.competitionOrder,
-      matchOrderByComp: adminState.matchOrderByComp
-    });
+      embedOnly: true
+    }));
 
     const adminEmail = (typeof localStorage !== 'undefined' && localStorage.getItem('currentUserEmail')) || 'admin@deeppredictbet.com';
 

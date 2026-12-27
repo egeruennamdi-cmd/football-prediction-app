@@ -1082,13 +1082,20 @@ async function fetchFromEspn(comp, { season = null, includeStats = true, include
       const rankChange = getStatValue(stats, 'rankChange', 0);
 
       const zoneMeta = classifyQualificationZone(entry.note, rank, entries.length, detectedFormat);
-      const teamId = String(team.id || `${slug}_${gIdx}_${idx}`);
-      const logo = team.logos?.[0]?.href || (team.id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${team.id}.png` : NEUTRAL_CREST_SVG);
+      const stableNumericId = team.id != null && /^\d+$/.test(String(team.id)) ? String(team.id) : null;
+      const teamId = stableNumericId || `${slug}_${gIdx}_${idx}`;
+      const explicitLogo = Array.isArray(team.logos) && team.logos[0]?.href ? String(team.logos[0].href) : null;
+      const resolvedLogo = explicitLogo || (stableNumericId ? `https://a.espncdn.com/i/teamlogos/soccer/500/${stableNumericId}.png` : null);
+      const logoVerified = Boolean(resolvedLogo && /^https?:\/\//i.test(resolvedLogo));
+      const logo = logoVerified ? resolvedLogo : NEUTRAL_CREST_SVG;
 
       const row = {
         rank,
         position: rank,
         teamId,
+        providerTeamId: stableNumericId,
+        logoProvider: logoVerified ? 'espn' : 'missing',
+        logoVerified,
         name: team.displayName || team.name || 'Unknown Club',
         shortName: team.shortDisplayName || team.displayName || team.name || '',
         abbreviation: team.abbreviation || '',
@@ -1306,8 +1313,11 @@ async function fetchFromEspn(comp, { season = null, includeStats = true, include
     hasMatchSchedules
   });
 
-  // Compute matchweek indicator from max games played in official table
+  // Compute matchweek indicator & missing club-logo mappings for administrator review
   const maxPlayed = allFlatRows.reduce((mx, r) => Math.max(mx, r.matchesPlayed || 0), 0);
+  const missingLogoMappings = allFlatRows
+    .filter(r => !r.logoVerified)
+    .map(r => ({ teamId: r.teamId, name: r.name, competition: comp.name, slug }));
 
   return {
     ok: true,
@@ -1323,6 +1333,12 @@ async function fetchFromEspn(comp, { season = null, includeStats = true, include
     knockoutBracket: null,
     disruptedMatches,
     liveMatches,
+    missingLogoMappings,
+    logoAudit: {
+      totalClubs: allFlatRows.length,
+      verifiedCount: allFlatRows.length - missingLogoMappings.length,
+      missingCount: missingLogoMappings.length
+    },
     advancedStats,
     subrequestsUsed: budget.used,
     providerLatencyMs: stRes.latencyMs || 0
@@ -1640,6 +1656,12 @@ export async function fetchStandingsIntelligence(env, query = {}) {
       knockoutBracket: liveResult.knockoutBracket,
       disruptedMatches: liveResult.disruptedMatches || [],
       liveMatches: liveResult.liveMatches || [],
+      missingLogoMappings: liveResult.missingLogoMappings || [],
+      logoAudit: liveResult.logoAudit || {
+        totalClubs: liveResult.standings.length,
+        verifiedCount: liveResult.standings.filter(r => r.logoVerified !== false).length,
+        missingCount: liveResult.standings.filter(r => r.logoVerified === false).length
+      },
       advancedStats: liveResult.advancedStats,
       topScorers: liveResult.advancedStats?.topScorers || [],
       topAssists: liveResult.advancedStats?.topAssists || [],

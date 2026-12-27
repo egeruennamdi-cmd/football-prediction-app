@@ -1058,6 +1058,14 @@
             </div>
           ` : ''}
 
+          <!-- Admin-Only Missing Club Logo Review Notice (Never Shown to Public Users) -->
+          ${(admin && Array.isArray(data?.missingLogoMappings) && data.missingLogoMappings.length > 0) ? `
+            <div id="dp-standings-admin-logo-audit" style="padding:9px 18px;background:rgba(245,158,11,0.10);border-bottom:1px solid rgba(245,158,11,0.28);font-size:0.74rem;color:#fde68a;">
+              <strong>🛡️ Admin Logo Audit (${data.missingLogoMappings.length} Unmapped):</strong>
+              Clean neutral shield fallback active for ${data.missingLogoMappings.slice(0, 5).map(m => `${escHtml(m.name)}${m.teamId ? ` (ID ${escHtml(m.teamId)})` : ''}`).join(', ')}${data.missingLogoMappings.length > 5 ? ` +${data.missingLogoMappings.length - 5} more` : ''}.
+            </div>
+          ` : ''}
+
           ${mainBoardHtml}
         </div>
 
